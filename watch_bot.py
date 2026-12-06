@@ -9,7 +9,7 @@ MODELS_DIR = r"C:\ml_projects\bar-rl\models"
 
 ACTION_NAMES = {
     0: "Wait / Hold",
-    1: "Build Mex",
+    1: "Build Mex (T1/Moho)",
     2: "Build Wind / Solar",
     3: "Build Nano / Converter",
     4: "Build T1 Bot Lab",
@@ -19,32 +19,32 @@ ACTION_NAMES = {
     8: "Queue Rocketeer / Hound",
     9: "Queue Centurion / Sniper",
     10: "Defend Line / Intercept",
-    11: "Concave Attack Left Flank",
-    12: "Concave Attack Center",
-    13: "Concave Attack Right Flank",
-    14: "Retreat Wounded Army",
-    15: "Retreat Wounded Com",
-    16: "Build LLT on Mex",
-    17: "Queue Constructor (T1/T2)",
-    18: "Queue Tick (Scout)",
-    19: "Queue Mace (Assault)",
-    20: "Queue Jethro / Crasher (AA)",
-    21: "Queue Lazarus / Necro (Rez)",
-    22: "Queue T2 Heavy Mix",
-    23: "Rez / Reclaim Frontline",
+    **{10 + c: f"Attack Grid Cell {c:02d} (R{(c-1)//4}C{(c-1)%4})" for c in range(1, 17)},
+    27: "Retreat Wounded Army",
+    28: "Retreat Wounded Com",
+    29: "Build LLT on Mex",
+    30: "Queue Constructor (T1/T2)",
+    31: "Queue Tick / Flea (Scout)",
+    32: "Queue Mace / Thug (Assault)",
+    33: "Queue Jethro / Crasher (AA)",
+    34: "Queue Lazarus / Necro (Rez)",
+    35: "Queue T2 Heavy Mix",
+    36: "Rez / Reclaim Frontline",
+    37: "Build T1 Aircraft Plant",
+    38: "Queue Air Mix (Scout/Fig/Bomb)",
 }
 
 
 def resolve_model_path(args):
     for arg in args:
         if arg.isdigit():
-            return os.path.join(MODELS_DIR, f"bar_ppo_v5_{arg}_steps.zip")
+            return os.path.join(MODELS_DIR, f"bar_ppo_v6_{arg}_steps.zip")
         return arg
 
-    ckpts = glob.glob(os.path.join(MODELS_DIR, "bar_ppo_v5_*_steps.zip"))
+    ckpts = glob.glob(os.path.join(MODELS_DIR, "bar_ppo_v6_*_steps.zip"))
     if ckpts:
         return max(ckpts, key=os.path.getmtime)
-    return os.path.join(MODELS_DIR, "bar_ppo_v5_latest.zip")
+    return os.path.join(MODELS_DIR, "bar_ppo_v6_latest.zip")
 cli_args = [a for a in sys.argv[1:] if a not in ("--selfplay", "--cortex")]
 use_selfplay = "--selfplay" in sys.argv[1:]
 use_cortex = "--cortex" in sys.argv[1:]
@@ -91,7 +91,7 @@ try:
             milestones["1st Con BUILT"] = ts
         if info.get("fac2", 0) >= 1 and "T2 Lab BUILT" not in milestones:
             milestones["T2 Lab BUILT"] = ts
-        if act_id in (6, 22) and ACTION_NAMES[act_id] not in milestones:
+        if act_id in (6, 35, 37, 38) and ACTION_NAMES[act_id] not in milestones:
             milestones[ACTION_NAMES[act_id]] = ts
 
         if act_id != 0:

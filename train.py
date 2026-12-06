@@ -22,7 +22,7 @@ from bar_env import BeyondAllReasonEnv, POOL_DIR, CURRICULUM_PATH, CURRICULUM_ST
 BASE_DIR = r"C:\ml_projects\bar-rl"
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 LOGS_DIR = os.path.join(BASE_DIR, "logs")
-ANCHOR_ZIP = os.path.join(MODELS_DIR, "bar_ppo_v5_bc_anchor.zip")
+ANCHOR_ZIP = os.path.join(MODELS_DIR, "bar_ppo_v6_bc_anchor.zip")
 NUM_ENVS = 5
 PROMOTE_THRESHOLDS = {
     1: (15, 0.75),  # Stage 1 (SimpleAI): promote at >= 75% over 15+ games
@@ -159,7 +159,7 @@ class SelfPlayPoolCallback(BaseCallback):
         os.makedirs(self.pool_dir, exist_ok=True)
         self.last_saved_step = self.num_timesteps
         if not glob.glob(os.path.join(self.pool_dir, "*.zip")):
-            snap = os.path.join(self.pool_dir, f"pool_v5_{self.num_timesteps}.zip")
+            snap = os.path.join(self.pool_dir, f"pool_v6_{self.num_timesteps}.zip")
             self.model.save(snap)
             print(f"[Self-Play Pool] Seeded initial snapshot: {os.path.basename(snap)}")
 
@@ -175,7 +175,7 @@ class SelfPlayPoolCallback(BaseCallback):
                     st = 1
             if st < 4:
                 return True
-            snap = os.path.join(self.pool_dir, f"pool_v5_{self.num_timesteps}.zip")
+            snap = os.path.join(self.pool_dir, f"pool_v6_{self.num_timesteps}.zip")
             self.model.save(snap)
             snaps = sorted(glob.glob(os.path.join(self.pool_dir, "*.zip")), key=os.path.getmtime)
             for old_snap in snaps[:-self.max_pool_size]:
@@ -256,7 +256,7 @@ class CurriculumCallback(BaseCallback):
                                 os.remove(old_zip)
                             except OSError:
                                 pass
-                        snap = os.path.join(POOL_DIR, f"pool_v5_stage{self.stage}_{self.num_timesteps}.zip")
+                        snap = os.path.join(POOL_DIR, f"pool_v6_stage{self.stage}_{self.num_timesteps}.zip")
                         self.model.save(snap)
                         print(f"\n[Curriculum] PROMOTED -> {CURRICULUM_STAGES[self.stage]['name']} (win rate: {win_rate*100:.1f}%)\n")
         return True
@@ -274,23 +274,23 @@ if __name__ == "__main__":
     os.makedirs(LOGS_DIR, exist_ok=True)
     os.makedirs(POOL_DIR, exist_ok=True)
 
-    latest_zip = os.path.join(MODELS_DIR, "bar_ppo_v5_latest.zip")
+    latest_zip = os.path.join(MODELS_DIR, "bar_ppo_v6_latest.zip")
     if not glob.glob(os.path.join(POOL_DIR, "*.zip")):
         seed_src = latest_zip if os.path.exists(latest_zip) else ANCHOR_ZIP
         if os.path.exists(seed_src):
-            shutil.copy2(seed_src, os.path.join(POOL_DIR, "pool_v5_seed.zip"))
+            shutil.copy2(seed_src, os.path.join(POOL_DIR, "pool_v6_seed.zip"))
 
     env = SubprocVecEnv([make_env(i) for i in range(NUM_ENVS)])
 
     if os.path.exists(latest_zip):
-        print(f"Resuming v5 multi-worker training from {latest_zip}...")
+        print(f"Resuming v6 multi-worker training from {latest_zip}...")
         model = KLAnchoredMaskablePPO.load(latest_zip, env=env, device="cpu")
         model.ent_coef = 0.015
         model.ref_policy = None
         if os.path.exists(ANCHOR_ZIP):
             model.load_anchor(ANCHOR_ZIP)
     else:
-        print("Initializing fresh v5 KLAnchoredMaskablePPO network (79-obs / 24-act)...")
+        print("Initializing fresh v6 KLAnchoredMaskablePPO network (111-obs / 39-act)...")
         model = KLAnchoredMaskablePPO(
             policy="MlpPolicy",
             env=env,
@@ -315,7 +315,7 @@ if __name__ == "__main__":
         LiveProgressCallback(),
         CurriculumCallback(window_size=20),
         SelfPlayPoolCallback(pool_dir=POOL_DIR, save_freq=25_000, max_pool_size=15),
-        CheckpointCallback(save_freq=max(5_000 // NUM_ENVS, 1), save_path=MODELS_DIR, name_prefix="bar_ppo_v5"),
+        CheckpointCallback(save_freq=max(5_000 // NUM_ENVS, 1), save_path=MODELS_DIR, name_prefix="bar_ppo_v6"),
     ])
 
     cur_stage = 1
@@ -325,15 +325,15 @@ if __name__ == "__main__":
                 cur_stage = max(1, min(4, int(json.load(cf).get("stage", 1))))
         except Exception:
             cur_stage = 1
-    print(f"Launching {NUM_ENVS} parallel BAR v5 instances ({CURRICULUM_STAGES[cur_stage]['name']})...")
+    print(f"Launching {NUM_ENVS} parallel BAR v6 instances ({CURRICULUM_STAGES[cur_stage]['name']})...")
 
     try:
         model.learn(total_timesteps=4_000_000, callback=callbacks, reset_num_timesteps=False)
     except KeyboardInterrupt:
-        print("\nTraining paused by user—saving v5 weights...")
+        print("\nTraining paused by user—saving v6 weights...")
     finally:
-        model.save(os.path.join(MODELS_DIR, "bar_ppo_v5_latest"))
-        print("Saved model to models/bar_ppo_v5_latest.zip")
+        model.save(os.path.join(MODELS_DIR, "bar_ppo_v6_latest"))
+        print("Saved model to models/bar_ppo_v6_latest.zip")
         try:
             env.close()
         except Exception:

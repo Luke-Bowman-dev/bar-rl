@@ -16,13 +16,13 @@ def resolve_model_path(args):
         arg = args[0]
         if os.path.exists(arg):
             return arg
-        step_zip = os.path.join(MODELS_DIR, f"bar_ppo_v5_{arg}_steps.zip")
+        step_zip = os.path.join(MODELS_DIR, f"bar_ppo_v6_{arg}_steps.zip")
         if os.path.exists(step_zip):
             return step_zip
-    latest = os.path.join(MODELS_DIR, "bar_ppo_v5_latest.zip")
+    latest = os.path.join(MODELS_DIR, "bar_ppo_v6_latest.zip")
     if os.path.exists(latest):
         return latest
-    zips = sorted(glob.glob(os.path.join(MODELS_DIR, "bar_ppo_v5_*_steps.zip")), key=os.path.getmtime)
+    zips = sorted(glob.glob(os.path.join(MODELS_DIR, "bar_ppo_v6_*_steps.zip")), key=os.path.getmtime)
     if zips:
         return zips[-1]
     raise FileNotFoundError(f"No trained model found in {MODELS_DIR}")
@@ -44,13 +44,13 @@ def main():
     model = MaskablePPO.load(model_path, device="cpu")
     policy = model.policy
 
-    # SB3 MlpPolicy actor layers: mlp_extractor.policy_net[0] (Linear 79->256), [2] (Linear 256->256), action_net (Linear 256->24)
+    # SB3 MlpPolicy actor layers: mlp_extractor.policy_net[0] (Linear 111->256), [2] (Linear 256->256), action_net (Linear 256->39)
     l1 = policy.mlp_extractor.policy_net[0]
     l2 = policy.mlp_extractor.policy_net[2]
     l3 = policy.action_net
 
     with open(OUT_LUA, "w", encoding="utf-8") as f:
-        f.write("-- Auto-generated actor weights for Vanguard (BAR-RL v5)\n")
+        f.write("-- Auto-generated actor weights for Vanguard (BAR-RL v6)\n")
         f.write("return {\n")
         f.write(f"  w1 = {fmt_mat(l1.weight)},\n")
         f.write(f"  b1 = {fmt_vec(l1.bias)},\n")

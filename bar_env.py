@@ -9,7 +9,8 @@ BAR_DATA = r"C:\Program Files\Beyond-All-Reason\data"
 WORKERS_ROOT = r"C:\ml_projects\bar-rl\workers"
 POOL_DIR = r"C:\ml_projects\bar-rl\models\pool"
 
-OBS_SIZE = 79
+OBS_SIZE = 111
+ACTION_SIZE = 39
 SHARED_DIRS = ["engine", "packages", "pool", "maps", "rapid", "pkgs", "games"]
 
 PREFERRED_1V1_MAPS = [
@@ -41,7 +42,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.opponent = opponent
         self.self_play_ratio = self_play_ratio
         self.side = side
-        self.action_space = spaces.Discrete(24)
+        self.action_space = spaces.Discrete(ACTION_SIZE)
         self.observation_space = spaces.Box(-5.0, 5.0, shape=(OBS_SIZE,), dtype=np.float32)
 
         self.write_dir = os.path.join(WORKERS_ROOT, f"worker_{env_id}")
@@ -50,7 +51,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.act1_path = os.path.join(self.write_dir, "LuaUI", "Config", "rl_action_1.txt")
         self.opp_model = None
         self.opp_model_path = None
-        self.last_mask = np.ones(24, dtype=bool)
+        self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
         self.script_path = os.path.join(self.write_dir, "_script.txt")
         self.available_maps = list(PREFERRED_1V1_MAPS)
         self._setup_worker_dir()
@@ -257,16 +258,14 @@ class BeyondAllReasonEnv(gym.Env):
 
     def _extract_mask(self, state):
         if not state or "action_mask" not in state:
-            return np.ones(24, dtype=bool)
+            return np.ones(ACTION_SIZE, dtype=bool)
         raw = state["action_mask"]
-        if len(raw) != 24:
-            return np.ones(24, dtype=bool)
+        if len(raw) != ACTION_SIZE:
+            return np.ones(ACTION_SIZE, dtype=bool)
         m = np.array([bool(x) for x in raw], dtype=bool)
         if not m.any():
             m[:] = True
         return m
-
-
 
     def _encode_obs(self, state):
         if state is None:
@@ -282,17 +281,19 @@ class BeyondAllReasonEnv(gym.Env):
             np.tanh(e["army_metal"] / 3000.0), np.tanh(e["enemy_metal"] / 3000.0),
             min(e.get("idle_cons", 0) / 5.0, 1.0), float(e.get("under_attack", 0)),
             float(e.get("apm_ratio", 1.0)), min(float(e.get("min_threat", 1.42)) / 1.42, 1.0),
-            float(e.get("apm_ratio", 1.0)), min(float(e.get("min_threat", 1.42)) / 1.42, 1.0),
+            float(e.get("last_target_cell", 0.0)), 0.0,
             float(e.get("pending_lab", 0)), min(float(e.get("pending_mex", 0)) / 3.0, 1.0),
             min(float(e.get("pending_econ", 0)) / 5.0, 1.0),
         ], dtype=np.float32)
 
-        grid_vec = np.zeros(48, dtype=np.float32)
+        grid_vec = np.zeros(80, dtype=np.float32)
         for i, cell in enumerate(state.get("grid", ())[:16]):
-            base = i * 3
+            base = i * 5
             grid_vec[base] = np.tanh(cell.get("ally", 0.0) / 1500.0)
             grid_vec[base + 1] = np.tanh(cell.get("enemy", 0.0) / 1500.0)
             grid_vec[base + 2] = np.tanh(cell.get("wreck", 0.0) / 800.0)
+            grid_vec[base + 3] = np.tanh(cell.get("static_def", 0.0) / 600.0)
+            grid_vec[base + 4] = float(cell.get("passability", 1.0))
 
         ar = state.get("ally_roles", {})
         er = state.get("enemy_roles", {})
@@ -452,7 +453,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.got_first_t2_lab = False
         self.idle_con_streak = 0
         self.last_effective_win = False
-        self.last_mask = np.ones(24, dtype=bool)
+        self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
         self._launch_engine()
         st = self._read_next_state(timeout=120.0)
         self.last_mask = self._extract_mask(st)
@@ -464,7 +465,7 @@ class BeyondAllReasonEnv(gym.Env):
             f.write(f"{self.seq}:{int(action)}\n")
         state = self._read_next_state(timeout=60.0)
         if state is None:
-            self.last_mask = np.ones(24, dtype=bool)
+            self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
             self.last_effective_win = False
             return np.zeros(OBS_SIZE, dtype=np.float32), -2.0, True, False, {"effective_win": False}
         self.last_mask = self._extract_mask(state)
