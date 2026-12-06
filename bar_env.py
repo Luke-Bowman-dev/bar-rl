@@ -123,14 +123,11 @@ class BeyondAllReasonEnv(gym.Env):
         return CURRICULUM_STAGES[stage]
 
     def _randomize_script(self, script_file):
-        src_template = os.path.join(BAR_DATA, "_script.txt")
-        if os.path.exists(src_template):
-            shutil.copy2(src_template, script_file)
         if not os.path.exists(script_file):
             return
         with open(script_file, "r", encoding="utf-8") as sf:
             sc = sf.read()
-        sc = re.sub(r"gametype=[^;]+;", "gametype=BAR RL Headless v0.1;", sc, flags=re.I)
+        sc = re.sub(r"gametype=[^;]+;", "gametype=BAR RL Headless v0.1;", sc)
 
         cfg = self._get_curriculum_cfg()
         self.is_self_play = False
@@ -157,19 +154,31 @@ class BeyondAllReasonEnv(gym.Env):
         else:
             sc = re.sub(r"(\[modoptions\]\s*\{)", rf"\1\n\trl_selfplay={sp_flag};", sc, count=1)
 
-        sc = re.sub(r"\[ai1\]\s*\{[^}]*\}\s*", "", sc, flags=re.S)
-        sc = re.sub(r"shortname=[^;]+;", f"shortname={opp};", sc)
-        sc = re.sub(r"(\[ai0\][^\[]*?)team=\d+;", r"\1team=1;", sc, flags=re.S)
-        sc = re.sub(r"name=[^;]*[Vv]anguard[^;]*;", f"name={opp}_Opponent;", sc)
-        if opp == "BARb":
-            sc = re.sub(r"version=[^;]+;", "version=stable;", sc)
-            if re.search(r"profile=[^;]+;", sc):
-                sc = re.sub(r"profile=[^;]+;", f"profile={diff};", sc)
+        src_template = os.path.join(BAR_DATA, "_script.txt")
+        if os.path.exists(src_template):
+            with open(src_template, "r", encoding="utf-8") as tf:
+                sc = tf.read()
+            sc = re.sub(r"gametype=[^;]+;", "gametype=BAR RL Headless v0.1;", sc, flags=re.I)
+            if re.search(r"rl_selfplay=[^;]+;", sc):
+                sc = re.sub(r"rl_selfplay=[^;]+;", f"rl_selfplay={sp_flag};", sc)
             else:
-                sc = re.sub(r"(\[ai0\]\s*\{)", rf"\1\n\t[options]\n\t{{\n\t\tprofile={diff};\n\t}}", sc, count=1)
-        else:
-            sc = re.sub(r"version=[^;]+;", "version=<not-versioned>;", sc)
-            sc = re.sub(r"\[options\]\s*\{[^}]*\}\s*", "", sc)
+                sc = re.sub(r"(\[modoptions\]\s*\{)", rf"\1\n\trl_selfplay={sp_flag};", sc, count=1)
+
+        sc = re.sub(r"\[ai1\]\s*\{[^[]*", "", sc, count=1)
+        sc = re.sub(r"numusers=\d+;", "numusers=2;", sc)
+        sc = re.sub(r"spectator=\d+;", "spectator=0;", sc)
+        sc = re.sub(r"startpostype=\d+;", "startpostype=1;", sc)
+        sc = re.sub(r"gamestartdelay=\d+;", "gamestartdelay=0;", sc)
+        sc = re.sub(r"mapmetadata_startbox[^;]*;", "", sc, flags=re.I)
+
+        ai_ver = "stable" if opp == "BARb" else "<not-versioned>"
+        ai_opts = f"\n\t\t[options]\n\t\t{{\n\t\t\tprofile={diff};\n\t\t}}" if opp == "BARb" else ""
+        sc = re.sub(
+            r"\[ai0\]\s*\{[^[]*",
+            f"[ai0]\n\t{{\n\t\tteam=1;\n\t\tisfromdemo=0;\n\t\thost=0;\n\t\tname={opp}_Opponent;\n\t\tversion={ai_ver};\n\t\tshortname={opp};{ai_opts}\n\t}}\n\t",
+            sc,
+            count=1,
+        )
 
         t0_side = self.side if self.side else random.choice(["Armada", "Cortex"])
         sc = re.sub(r"(\[team0\]\s*\{[^}]*?)side=[^;]+;", rf"\1side={t0_side};", sc, count=1, flags=re.S)

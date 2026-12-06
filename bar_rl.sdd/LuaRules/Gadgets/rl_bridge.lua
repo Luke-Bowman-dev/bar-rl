@@ -155,15 +155,24 @@ if gadgetHandler:IsSyncedCode() then
       local x, _, z = Spring.GetUnitPosition(uID)
       local defID = Spring.GetUnitDefID(uID)
       if x and z and defID then
+        local refX, refZ = x, z
+        local unplaced = (x <= 64 and z <= 64)
+        if unplaced and Spring.GetTeamAllyTeamID and Spring.GetAllyTeamStartBox then
+          local allyID = Spring.GetTeamAllyTeamID(ctx.id)
+          local xmin, zmin, xmax, zmax = Spring.GetAllyTeamStartBox(allyID)
+          if xmin and xmax and xmax > xmin then
+            refX, refZ = (xmin + xmax) * 0.5, (zmin + zmax) * 0.5
+          end
+        end
         local near = {}
         for _, s in ipairs(metalSpots) do
           local gH = Spring.GetGroundHeight(s.x, s.z) or 0
           if gH >= -18 then
-            near[#near + 1] = {x = s.x, z = s.z, d = (s.x - x)^2 + (s.z - z)^2}
+            near[#near + 1] = {x = s.x, z = s.z, d = (s.x - refX)^2 + (s.z - refZ)^2}
           end
         end
         table.sort(near, function(a, b) return a.d < b.d end)
-        if #near >= 2 and near[ 1 ].d < 700^2 then
+        if #near >= 2 and (unplaced or near[ 1 ].d < 700^2) then
           local pairDistSq = (near[ 1 ].x - near[ 2 ].x)^2 + (near[ 1 ].z - near[ 2 ].z)^2
           if pairDistSq <= 550^2 then
             local sx = (near[ 1 ].x + near[ 2 ].x) * 0.5
@@ -201,9 +210,14 @@ if gadgetHandler:IsSyncedCode() then
 
   local function isVanguardTeam(tID)
     local luaAI = tostring(Spring.GetTeamLuaAI(tID) or ""):lower()
+    if luaAI:find("vanguard_rl") then return false end
     if luaAI:find("vanguard") or luaAI:find("bar%-rl") then return true end
     if Spring.GetAIInfo then
       local info = {Spring.GetAIInfo(tID)}
+      for _, val in ipairs(info) do
+        local s = tostring(val or ""):lower()
+        if s:find("vanguard_rl") then return false end
+      end
       for _, val in ipairs(info) do
         if tostring(val or ""):lower():find("vanguard") then
           return true
@@ -262,7 +276,7 @@ if gadgetHandler:IsSyncedCode() then
         if isVanguardTeam(tID) then
           ctx.active = true
           ctx.isLuaAI = true
-        elseif isRLMod and not hasVanguard and (tID == 0 or (tID == 1 and isSelfPlay)) then
+        elseif (isRLMod or tID == 0) and not hasVanguard and (tID == 0 or (tID == 1 and isSelfPlay)) then
           ctx.active = true
           ctx.isLuaAI = false
         else
@@ -586,7 +600,7 @@ if gadgetHandler:IsSyncedCode() then
         for _, s in ipairs(metalSpots) do
           if (s.x - px)^2 + (s.z - pz)^2 < 95^2 then onMex = true break end
         end
-        if not onMex and Spring.TestBuildOrder(buildDefID, px, py, pz, 0) > 0 and isPathReachableWithin(builder, px, pz, maxR + 220, bx, bz) then
+        if not onMex and Spring.TestBuildOrder(buildDefID, px, py, pz, 0) > 0 then
           local res = Spring.GiveOrderToUnit(builder, -buildDefID, {px, py, pz, 0}, opts)
           local qAfter = Spring.GetUnitCommands(builder, 5)
           lockCon(ctx, builder)
@@ -927,11 +941,17 @@ if gadgetHandler:IsSyncedCode() then
     if #candidates == 0 then return false end
 
     table.sort(candidates, function(a, b) return a.d < b.d end)
-    local squad = {}
+    local squad, reachByMove = {}, {}
     for _, c in ipairs(candidates) do
       local cDef = UnitDefs[Spring.GetUnitDefID(c.id) or -1]
       local isFlyer = cDef and cDef.canFly
-      if isFlyer or canUnitReachPoint(c.id, tx, tz) then
+      local mID = (not isFlyer) and cDef and cDef.moveDef and cDef.moveDef.id or "fly"
+      local okReach = reachByMove[mID]
+      if okReach == nil then
+        okReach = isFlyer or canUnitReachPoint(c.id, tx, tz)
+        reachByMove[mID] = okReach
+      end
+      if okReach then
         squad[#squad + 1] = c.id
         ctx.unitRole[c.id] = {role = "cell_" .. normCellIdx, untilFrame = nowFrame + 300}
       end
@@ -1295,7 +1315,7 @@ if gadgetHandler:IsSyncedCode() then
         end
       end
     end
-    if not f1 and not hasQueuedBuilding(ctx, uMap.lab1) and hasStarterMex and hasStarterEnergy and findBuilder(ctx, false, 2, true) then
+    if not f1 and not hasQueuedBuilding(ctx, uMap.lab1) and hasStarterMex and hasStarterEnergy and findBuilder(ctx, false, 3, true) then
       mask[ 5 ] = 1 -- Act 4: Build T1 Bot Lab after at least 1 Mex and 1 Wind/Solar
     end
 
@@ -2351,10 +2371,13 @@ else
       for _, tID in ipairs(Spring.GetTeamList()) do
         if tID ~= gaiaID then
           local luaAI = tostring(Spring.GetTeamLuaAI(tID) or ""):lower()
-          local isV = luaAI:find("vanguard") ~= nil
-          if not isV and Spring.GetAIInfo then
+          local isRL = luaAI:find("vanguard_rl") ~= nil
+          local isV = (not isRL) and (luaAI:find("vanguard") ~= nil)
+          if not isRL and not isV and Spring.GetAIInfo then
             for _, val in ipairs({Spring.GetAIInfo(tID)}) do
-              if tostring(val or ""):lower():find("vanguard") then isV = true break end
+              local s = tostring(val or ""):lower()
+              if s:find("vanguard_rl") then isV = false break end
+              if s:find("vanguard") then isV = true end
             end
           end
           if isV then
