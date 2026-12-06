@@ -50,11 +50,7 @@ if gadgetHandler:IsSyncedCode() then
           local sy = Spring.GetGroundHeight(sx, sz) or 0
           local _, ny, _ = Spring.GetGroundNormal(sx, sz)
           local slope = 1.0 - (ny or 1.0)
-          local moveOK = true
-          if sampleDefID and Spring.TestMoveOrder then
-            moveOK = Spring.TestMoveOrder(sampleDefID, sx, sy, sz)
-          end
-          if sy >= -18 and slope <= 0.55 and moveOK then
+          if sy >= -18 and slope <= 0.55 then
             passCount = passCount + 1
             local dCenter = (sx - cx)^2 + (sz - cz)^2
             if dCenter < bestCenterD then
@@ -235,7 +231,7 @@ if gadgetHandler:IsSyncedCode() then
         if isVanguardTeam(tID) then
           ctx.active = true
           ctx.isLuaAI = true
-        elseif isRLMod and not hasVanguard and (tID == 0 or (tID == 1 and isSelfPlay)) then
+        elseif (isRLMod or tID == 0) and not hasVanguard and (tID == 0 or (tID == 1 and isSelfPlay)) then
           ctx.active = true
           ctx.isLuaAI = false
         else
@@ -638,7 +634,7 @@ if gadgetHandler:IsSyncedCode() then
     local bDef = UnitDefs[Spring.GetUnitDefID(builder) or -1]
     local isCom = bDef and bDef.customParams and bDef.customParams.iscommander
     local isBaseCon = (ctx.baseConID == builder)
-    local canFloat = bDef and (bDef.floater or (bDef.moveDef and (bDef.moveDef.depth or 0) > 40))
+    local canFloat = bDef and (bDef.moveDef and (bDef.moveDef.depth or 0) > 40)
     local bx, bz = getBuilderAnchorPos(ctx, builder)
     local bestX, bestY, bestZ, bestIdx, bestScore = nil, nil, nil, nil, math.huge
     local nowFrame = Spring.GetGameFrame()

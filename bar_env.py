@@ -123,11 +123,14 @@ class BeyondAllReasonEnv(gym.Env):
         return CURRICULUM_STAGES[stage]
 
     def _randomize_script(self, script_file):
+        src_template = os.path.join(BAR_DATA, "_script.txt")
+        if os.path.exists(src_template):
+            shutil.copy2(src_template, script_file)
         if not os.path.exists(script_file):
             return
         with open(script_file, "r", encoding="utf-8") as sf:
             sc = sf.read()
-        sc = re.sub(r"gametype=[^;]+;", "gametype=BAR RL Headless v0.1;", sc)
+        sc = re.sub(r"gametype=[^;]+;", "gametype=BAR RL Headless v0.1;", sc, flags=re.I)
 
         cfg = self._get_curriculum_cfg()
         self.is_self_play = False
@@ -154,9 +157,10 @@ class BeyondAllReasonEnv(gym.Env):
         else:
             sc = re.sub(r"(\[modoptions\]\s*\{)", rf"\1\n\trl_selfplay={sp_flag};", sc, count=1)
 
-
+        sc = re.sub(r"\[ai1\]\s*\{[^}]*\}\s*", "", sc, flags=re.S)
         sc = re.sub(r"shortname=[^;]+;", f"shortname={opp};", sc)
-        sc = re.sub(r"(\[ai0\][^\[]*?)name=[^;]+;", rf"\1name={opp}_Opponent;", sc, flags=re.S)
+        sc = re.sub(r"(\[ai0\][^\[]*?)team=\d+;", r"\1team=1;", sc, flags=re.S)
+        sc = re.sub(r"name=[^;]*[Vv]anguard[^;]*;", f"name={opp}_Opponent;", sc)
         if opp == "BARb":
             sc = re.sub(r"version=[^;]+;", "version=stable;", sc)
             if re.search(r"profile=[^;]+;", sc):
