@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+venv/
+.venv/
+workers/
+logs/
+models/pool/
+models/archive*/
+models/old*/
+models/bar_ppo_v5_*_steps.zip
+demos_dataset.npz
+*.sdfz
+infolog.txt

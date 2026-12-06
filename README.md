@@ -1,0 +1,84 @@
+# Vanguard (BAR-RL v5): Human-Paced Reinforcement Learning Bot for Beyond All Reason
+
+**Vanguard** is an open-source Reinforcement Learning (RL) Skirmish AI and Lua engine bridge for **Beyond All Reason (BAR)**. Trained with **KL-Anchored MaskablePPO** (`sb3-contrib`) and exported to pure Lua (`vanguard_weights.lua`), Vanguard runs **100% natively inside Beyond All Reason** with no external Python process required during gameplay.
+
+---
+
+## Highlights & Playstyle
+
+- **100% Native In-Game Execution:** The trained `(79 -> 256 -> 256 -> 24)` policy network runs directly inside BAR's Lua gadget (`rl_bridge.lua` + `vanguard_weights.lua`)—no Python background script required to play against it.
+- **Fair, Human-Paced APM:** Selects 1 of 24 high-level macro-actions every 12 game frames (`0.4s`), governed by a recharging token-bucket APM limiter (`15` max tokens) rather than superhuman per-frame unit micro.
+- **Dual-Faction Support (Armada & Cortex):** A single policy plays both Armada and Cortex seamlessly, automatically mapping economy, factories, constructors, and combat units to each faction's roster.
+- **Emergent Macro Behavior:** Executes `Mex -> Wind/Solar -> T1 Bot Lab` openings, packs energy & nano grids efficiently without blocking factory exits, leashes a base constructor for home eco scaling, fortifies expansions with LLTs, runs Lazarus/Necro wreck-reclaim loops, and pushes full 20-minute matches against Hard Barbarian (`BARb`).
+
+---
+
+## Playing Against Vanguard (No Python Required)
+
+## Playing Against Vanguard (1-Command Setup)
+
+1. Run the installer once (this exports the latest weights to pure Lua, installs the gadget, and registers **Vanguard** in BAR's AI list):
+   ```bash
+   python install_vanguard.py
+   ```
+2. Launch **Beyond All Reason** normally, open **Single Player -> Skirmish**, pick any 1v1 map, and click **Add AI -> Vanguard** (Armada or Cortex)—no background Python process needed while playing.
+
+---
+
+## Training, Watching & Exporting Weights (Optional Python Pipeline)
+
+If you want to watch AI vs. AI matches, retrain, or export updated weights:
+
+### 1. Install Python Dependencies
+
+```bash
+git clone https://github.com/Luke-Bowman-dev/bar-rl.git
+cd bar-rl
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### 2. Watch AI vs. AI Matches (`watch_bot.py`)
+
+```bash
+# Watch Vanguard (Armada) vs. Hard Barbarian
+python watch_bot.py
+
+# Watch Vanguard (Cortex) vs. Hard Barbarian
+python watch_bot.py --cortex
+
+# Watch a live self-play mirror match (requires at least 1 .zip in models/pool/)
+python watch_bot.py --selfplay
+```
+
+### 3. Train & Export New Weights (`train.py` & `export_lua_weights.py`)
+
+```bash
+python train.py
+python export_lua_weights.py
+```
+
+---
+
+## Architecture Overview
+
+- **Observation Space (`79` floats):**
+  - `23` economy, build-power, factory, commander HP, threat distance, APM token, and pending-build state features.
+  - `48` orientation-normalized 4×4 spatial map grid features (ally metal, enemy metal, and reclaimable wreck metal per sector).
+  - `8` proportional army composition features (`raider`, `riot`, `skirm`, `t2`) for allied and visible enemy forces.
+- **Action Space (`24` masked macro-actions):**
+  - `00` Wait | `01` Mex | `02` Wind/Solar/Adv Solar | `03` Nano/Converter | `04` T1 Lab | `05` T2 Lab | `06` Fusion | `07–09` T1 Combat | `10` Defend/Intercept | `11–13` Left/Center/Right Attack | `14–15` Retreat | `16` Mex LLT | `17` Constructor | `18–21` Scout/Assault/AA/Rez | `22` T2 Mix | `23` Rez/Reclaim.
+
+---
+
+## Known Limitations & Future v6 Ideas
+
+- **Fixed Squad Lane Splits:** Vanguard v5 splits attacks into fixed `25% / 50% / 25%` flank/center roles rather than selecting arbitrary spatial grid coordinates, which prevents full-army timing pushes against entrenched Hard Barbarian lines.
+- **v6 Roadmap:** Replace fixed lane commands with spatial grid-cell movement/fight targets (fanning units across the target cell) to enable concentrated raids and multi-angle surrounds.
+
+---
+
+## License
+
+Released under the **MIT License** — see [`LICENSE`](LICENSE) for details. Forking, retraining, and building v6+ improvements on top of this bridge are encouraged!
