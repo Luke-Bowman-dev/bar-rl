@@ -156,6 +156,7 @@ class BeyondAllReasonEnv(gym.Env):
 
 
         sc = re.sub(r"shortname=[^;]+;", f"shortname={opp};", sc)
+        sc = re.sub(r"(\[ai0\][^\[]*?)name=[^;]+;", rf"\1name={opp}_Opponent;", sc, flags=re.S)
         if opp == "BARb":
             sc = re.sub(r"version=[^;]+;", "version=stable;", sc)
             if re.search(r"profile=[^;]+;", sc):
