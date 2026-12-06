@@ -13,15 +13,10 @@
 
 ---
 
-## Playing Against Vanguard (No Python Required)
+## Playing Against Vanguard (No Python / No Terminal Required)
 
-## Playing Against Vanguard (1-Command Setup)
-
-1. Run the installer once (this exports the latest weights to pure Lua, installs the gadget, and registers **Vanguard** in BAR's AI list):
-   ```bash
-   python install_vanguard.py
-   ```
-2. Launch **Beyond All Reason** normally, open **Single Player -> Skirmish**, pick any 1v1 map, and click **Add AI -> Vanguard** (Armada or Cortex)—no background Python process needed while playing.
+1. Download or clone this repository and double-click **`install_vanguard.bat`** once to install the Lua gadget, neural network weights, and Skirmish AI menu registration into Beyond All Reason.
+2. Launch **Beyond All Reason** normally, open **Single Player -> Skirmish**, pick any 1v1 map, and click **Add AI -> Vanguard (BAR-RL v5)** (Armada or Cortex)—no background Python process needed while playing.
 
 ---
 
@@ -32,7 +27,7 @@ If you want to watch AI vs. AI matches, retrain, or export updated weights:
 ### 1. Install Python Dependencies
 
 ```bash
-git clone https://github.com/Luke-Bowman-dev/bar-rl.git
+git clone https://github.com
 cd bar-rl
 python -m venv venv
 venv\Scripts\activate
@@ -58,6 +53,8 @@ python watch_bot.py --selfplay
 python train.py
 python export_lua_weights.py
 ```
+
+_(After running `export_lua_weights.py`, double-click **`install_vanguard.bat`** to sync your newly exported weights into Beyond All Reason.)_
 
 ---
 

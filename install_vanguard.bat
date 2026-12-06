@@ -104,11 +104,13 @@ for /d %%E in ("%BAR_DATA%\engine\*") do (
     call :register_ai "%%E\AI\Skirmish\Vanguard\stable"
 )
 
-echo.
-echo [SUCCESS] Vanguard (BAR-RL v5) installed!
-echo Launch Beyond All Reason, open Single Player -^> Skirmish, and add "Vanguard (BAR-RL v5)".
-pause
+(
+echo MsgBox "Vanguard ^(BAR-RL v5^) has been successfully installed!" ^& vbCrLf ^& vbCrLf ^& "Launch Beyond All Reason and select Vanguard ^(BAR-RL v5^) in the Skirmish Add AI menu.", vbInformation + vbSystemModal, "Vanguard AI Installer"
+) > "%TEMP%\vanguard_ok.vbs"
+wscript //nologo "%TEMP%\vanguard_ok.vbs"
+del /F /Q "%TEMP%\vanguard_ok.vbs" >nul 2>&1
 exit /b 0
+
 
 :register_ai
 set "TARGET=%~1"
@@ -119,8 +121,8 @@ if exist "%NULL_STUB%\AIOptions.lua" copy /Y "%NULL_STUB%\AIOptions.lua" "%TARGE
 echo local infos = {
 echo 	{ key = 'shortName', value = 'Vanguard', desc = 'machine conform name.' },
 echo 	{ key = 'version', value = 'stable', desc = 'AI version' },
-echo 	{ key = 'name', value = 'Vanguard (BAR-RL v5)', desc = 'human readable name.' },
-echo 	{ key = 'description', value = 'Human-paced ~150 EAPM Reinforcement Learning Bot (Armada & Cortex).' },
+echo 	{ key = 'name', value = 'Vanguard ^(BAR-RL v5^)', desc = 'human readable name.' },
+echo 	{ key = 'description', value = 'Human-paced ~150 EAPM Reinforcement Learning Bot ^(Armada and Cortex^).' },
 echo 	{ key = 'url', value = 'https://github.com' },
 echo 	{ key = 'loadSupported', value = 'no' },
 echo 	{ key = 'interfaceShortName', value = 'C' },
