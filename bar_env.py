@@ -66,6 +66,8 @@ class BeyondAllReasonEnv(gym.Env):
         self.prev_m_inc, self.prev_e_inc, self.prev_bp = 0.0, 0.0, 0.0
         self.prev_army_metal, self.prev_bldg_metal, self.prev_enemy_metal = 0.0, 0.0, 0.0
         self.prev_en_m_inc, self.prev_en_e_inc = None, None
+        self.prev_dmg_dealt = 0.0
+        self.last_aggression_frame = 0
         self.com_alive = True
         self.got_first_lab = False
         self.got_first_t2_lab = False
@@ -507,6 +509,8 @@ class BeyondAllReasonEnv(gym.Env):
         self.prev_m_inc, self.prev_e_inc, self.prev_bp = 0.0, 0.0, 0.0
         self.prev_army_metal, self.prev_bldg_metal, self.prev_enemy_metal = 0.0, 0.0, 0.0
         self.prev_en_m_inc, self.prev_en_e_inc = None, None
+        self.prev_dmg_dealt = 0.0
+        self.last_aggression_frame = 0
         self.com_alive = True
         self.got_first_lab = False
         self.queued_t2_lab = False
