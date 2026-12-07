@@ -35,13 +35,14 @@ CURRICULUM_STAGES = {
 class BeyondAllReasonEnv(gym.Env):
     metadata = {"render_modes": ["human"]}
 
-    def __init__(self, env_id=0, headless=True, opponent="BARb", self_play_ratio=0.75, side=None):
+    def __init__(self, env_id=0, headless=True, opponent="BARb", self_play_ratio=0.75, side=None, difficulty="hard"):
         super().__init__()
         self.env_id = env_id
         self.headless = headless
         self.opponent = opponent
         self.self_play_ratio = self_play_ratio
         self.side = side
+        self.difficulty = difficulty
         self.action_space = spaces.Discrete(ACTION_SIZE)
         self.observation_space = spaces.Box(-5.0, 5.0, shape=(OBS_SIZE,), dtype=np.float32)
 
@@ -139,7 +140,7 @@ class BeyondAllReasonEnv(gym.Env):
         else:
             sp_ratio = self.self_play_ratio
             base_opp = self.opponent
-            diff = "hard"
+            diff = getattr(self, "difficulty", "hard")
 
         if base_opp != "BARb" and sp_ratio <= 0.0:
             opp = base_opp
@@ -323,7 +324,7 @@ class BeyondAllReasonEnv(gym.Env):
 
         return np.concatenate([econ_vec, grid_vec, roles_vec])
 
-    def _compute_reward(self, state):
+    def _compute_reward(self, state, action=None):
         if state is None:
             return -2.0
         e = state["econ"]
@@ -433,6 +434,12 @@ class BeyondAllReasonEnv(gym.Env):
         if e.get("wasted_act", 0) == 1:
             reward -= 0.015
 
+        if action is not None and 11 <= int(action) <= 26:
+            cell_idx = int(action) - 11
+            grid = state.get("grid", ())
+            if cell_idx < len(grid) and float(grid[cell_idx].get("enemy", 0.0)) > 0.0:
+                reward += 0.04
+
         if e["m_inc"] >= 5.0 and e["e_inc"] >= 60.0:
             reward += 0.004
         else:
@@ -501,7 +508,7 @@ class BeyondAllReasonEnv(gym.Env):
             return np.zeros(OBS_SIZE, dtype=np.float32), -2.0, True, False, {"effective_win": False}
         self.last_mask = self._extract_mask(state)
         obs = self._encode_obs(state)
-        reward = self._compute_reward(state)
+        reward = self._compute_reward(state, action)
         max_frames = 81000 if getattr(self, "current_stage", 1) >= 4 else 36000
         terminated = bool(state.get("game_over", False))
         truncated = state.get("frame", 0) > max_frames

@@ -45,12 +45,14 @@ def resolve_model_path(args):
     if ckpts:
         return max(ckpts, key=os.path.getmtime)
     return os.path.join(MODELS_DIR, "bar_ppo_v6_latest.zip")
-cli_args = [a for a in sys.argv[1:] if a not in ("--selfplay", "--cortex")]
+diff_flags = {"--easy": "easy", "--medium": "medium", "--hard": "hard"}
+cli_args = [a for a in sys.argv[1:] if a not in ("--selfplay", "--cortex") and a not in diff_flags]
 use_selfplay = "--selfplay" in sys.argv[1:]
 use_cortex = "--cortex" in sys.argv[1:]
+barb_diff = next((diff_flags[a] for a in sys.argv[1:] if a in diff_flags), "medium")
 
 model_path = resolve_model_path(cli_args)
-print(f"Loading model: {model_path}")
+print(f"Loading model: {model_path} (BARb profile: {barb_diff})")
 model = MaskablePPO.load(model_path, device="cpu")
 
 env = BeyondAllReasonEnv(
@@ -59,6 +61,7 @@ env = BeyondAllReasonEnv(
     opponent="BARb",
     self_play_ratio=1.0 if use_selfplay else 0.0,
     side="Cortex" if use_cortex else None,
+    difficulty=barb_diff,
 )
 
 os.makedirs(r"C:\ml_projects\bar-rl\logs", exist_ok=True)

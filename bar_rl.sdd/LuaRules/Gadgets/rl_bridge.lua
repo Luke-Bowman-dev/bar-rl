@@ -1089,7 +1089,9 @@ if gadgetHandler:IsSyncedCode() then
       local eTeam = Spring.GetUnitTeam(eID)
       if eTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, eTeam) then
         local los = Spring.GetUnitLosState(eID, ctx.id)
-        if los and (los.los or los.radar) then
+        local eDef = UnitDefs[Spring.GetUnitDefID(eID) or -1]
+        local knownBuilding = (los and los.prevLos and eDef and eDef.isBuilding)
+        if los and (los.los or los.radar or knownBuilding) then
           local ex, _, ez = Spring.GetUnitPosition(eID)
           if ex and ez then
             cellTargets[#cellTargets + 1] = {id = eID, x = ex, z = ez, d = (ex - leadX)^2 + (ez - leadZ)^2}
@@ -1372,12 +1374,51 @@ if gadgetHandler:IsSyncedCode() then
     end
     local army = getCombatUnits(ctx)
     if #army > 0 then
+      local flip = (ctx.homeX > mapX * 0.5)
+      local cellHasInterest = {[16] = true}
+      for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+        local dID = Spring.GetUnitDefID(uID)
+        if dID == uMap.mex or dID == uMap.t2_mex or dID == uMap.con1 or dID == uMap.con2 or dID == uMap.rez then
+          local ux, _, uz = Spring.GetUnitPosition(uID)
+          if ux and uz then
+            local nx, nz = flip and (1 - ux / mapX) or (ux / mapX), flip and (1 - uz / mapZ) or (uz / mapZ)
+            local cIdx = math.min(3, math.max(0, math.floor(nz * 4))) * 4 + math.min(3, math.max(0, math.floor(nx * 4))) + 1
+            cellHasInterest[cIdx] = true
+          end
+        end
+      end
+      for _, uID in ipairs(Spring.GetAllUnits()) do
+        local uTeam = Spring.GetUnitTeam(uID)
+        if uTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, uTeam) then
+          local los = Spring.GetUnitLosState(uID, ctx.id)
+          local eDef = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+          local knownBuilding = (los and los.prevLos and eDef and eDef.isBuilding)
+          if los and (los.los or los.radar or knownBuilding) then
+            local ex, _, ez = Spring.GetUnitPosition(uID)
+            if ex and ez then
+              local nx, nz = flip and (1 - ex / mapX) or (ex / mapX), flip and (1 - ez / mapZ) or (ez / mapZ)
+              local er = math.min(3, math.max(0, math.floor(nz * 4)))
+              local ec = math.min(3, math.max(0, math.floor(nx * 4)))
+              local cIdx = er * 4 + ec + 1
+              cellHasInterest[cIdx] = true
+              if er > 0 then cellHasInterest[(er - 1) * 4 + ec + 1] = true end
+              if er < 3 then cellHasInterest[(er + 1) * 4 + ec + 1] = true end
+              if ec > 0 then cellHasInterest[er * 4 + (ec - 1) + 1] = true end
+              if ec < 3 then cellHasInterest[er * 4 + (ec + 1) + 1] = true end
+            end
+          end
+        end
+      end
+      for i = 1, 16 do
+        if (cachedWreckGrid[i] or 0) > 120 then cellHasInterest[i] = true end
+      end
+
       for cellIdx = 1, 16 do
         local wIdx = getWorldCellIdx(ctx, cellIdx)
         local cell = terrainGrid[wIdx]
         local lastCellF = (ctx.lastCellAttackFrame and ctx.lastCellAttackFrame[cellIdx]) or -999
-        if cell and cell.valid and (nowFrame - lastCellF) >= 75 then
-          mask[11 + cellIdx] = 1 -- Acts 11..26: Grid Cell 1..16 Attack/Maneuver
+        if cell and cell.valid and cellHasInterest[cellIdx] and (nowFrame - lastCellF) >= 75 then
+          mask[11 + cellIdx] = 1 -- Acts 11..26: Grid Cell 1..16 Attack/Block/Defend
         end
       end
       if not (ctx.lastCombatAct == 27 and (nowFrame - ctx.lastCombatFrame) < 75) then
@@ -1829,11 +1870,12 @@ if gadgetHandler:IsSyncedCode() then
       local uTeam = Spring.GetUnitTeam(uID)
       if uTeam ~= tID and not Spring.AreTeamsAllied(tID, uTeam) then
         local los = Spring.GetUnitLosState(uID, tID)
-        if los and (los.los or los.radar) then
+        local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+        local knownBuilding = (los and los.prevLos and def and def.isBuilding)
+        if los and (los.los or los.radar or knownBuilding) then
           local x, _, z = Spring.GetUnitPosition(uID)
-          local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
           local nx, nz = flip and (1 - x / mapX) or (x / mapX), flip and (1 - z / mapZ) or (z / mapZ)
-          local cost = (def and def.metalCost) or 60
+          local cost = (def and def.metalCost) or 150
           enemyMetal = enemyMetal + cost
           local idx = cellIdx(nx, nz)
           grid[idx].enemy = grid[idx].enemy + cost
@@ -2013,12 +2055,13 @@ if gadgetHandler:IsSyncedCode() then
       local uTeam = Spring.GetUnitTeam(uID)
       if uTeam ~= tID and not Spring.AreTeamsAllied(tID, uTeam) then
         local los = Spring.GetUnitLosState(uID, tID)
-        if los and (los.los or los.radar) then
+        local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+        local knownBuilding = (los and los.prevLos and def and def.isBuilding)
+        if los and (los.los or los.radar or knownBuilding) then
           local x, _, z = Spring.GetUnitPosition(uID)
           if x and z then
-            local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
             local nx, nz = flip and (1 - x / mapX) or (x / mapX), flip and (1 - z / mapZ) or (z / mapZ)
-            local cost = (def and def.metalCost) or 60
+            local cost = (def and def.metalCost) or 150
             enemyMetal = enemyMetal + cost
             local idx = cellIdx(nx, nz)
             grid[idx].enemy = grid[idx].enemy + cost
