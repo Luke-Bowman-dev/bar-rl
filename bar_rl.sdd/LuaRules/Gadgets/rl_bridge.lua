@@ -1381,7 +1381,7 @@ if gadgetHandler:IsSyncedCode() then
     local army = getCombatUnits(ctx)
     if #army > 0 then
       local flip = (ctx.homeX > mapX * 0.5)
-      local cellHasInterest = {[16] = true}
+      local cellHasInterest = {[2] = true, [5] = true, [6] = true, [16] = true}
       for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
         local dID = Spring.GetUnitDefID(uID)
         if dID == uMap.mex or dID == uMap.t2_mex or dID == uMap.con1 or dID == uMap.con2 or dID == uMap.rez then
