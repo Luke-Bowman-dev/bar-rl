@@ -297,7 +297,7 @@ if gadgetHandler:IsSyncedCode() then
     if not terrainScanned then scanTerrainGrid(nil) end
   end
 
-  function gadget:UnitDamaged(unitID, unitDefID, unitTeam)
+  function gadget:UnitDamaged(unitID, unitDefID, unitTeam, damage, paralyzer, weaponDefID, projectileID, attackerID, attackerDefID, attackerTeam)
     local ctx = teams[unitTeam]
     if ctx and ctx.active then
       local nowF = Spring.GetGameFrame()
@@ -305,6 +305,12 @@ if gadgetHandler:IsSyncedCode() then
       ctx.unitDamagedFrame[unitID] = nowF
       local def = UnitDefs[unitDefID or -1]
       if def and (def.isBuilding or def.isBuilder) then ctx.lastDamageFrame = nowF end
+    end
+    if attackerTeam and unitTeam and attackerTeam ~= unitTeam and not Spring.AreTeamsAllied(attackerTeam, unitTeam) and not paralyzer and (damage or 0) > 0 then
+      local aCtx = teams[attackerTeam]
+      if aCtx and aCtx.active then
+        aCtx.totalDmgDealt = (aCtx.totalDmgDealt or 0) + damage
+      end
     end
   end
 
@@ -1952,6 +1958,27 @@ if gadgetHandler:IsSyncedCode() then
     end
 
 
+    if #metalSpots == 0 then scanMetalSpots() end
+    local uncappedHomeMexes = 0
+    for _, s in ipairs(metalSpots) do
+      local gH = Spring.GetGroundHeight(s.x, s.z) or 0
+      local dHome = (s.x - ctx.homeX)^2 + (s.z - ctx.homeZ)^2
+      local dEnemy = (s.x - ctx.enemyX)^2 + (s.z - ctx.enemyZ)^2
+      if gH >= -18 and dHome <= dEnemy then
+        local capped = false
+        for _, u in ipairs(Spring.GetUnitsInCylinder(s.x, s.z, 64, tID)) do
+          local uDef = Spring.GetUnitDefID(u)
+          if uDef == uMap.mex or uDef == uMap.t2_mex then
+            capped = true
+            break
+          end
+        end
+        if not capped then
+          uncappedHomeMexes = uncappedHomeMexes + 1
+        end
+      end
+    end
+
     return Json.encode({
 
       frame = frame, game_over = gameOver, won = didWin,
@@ -1967,6 +1994,8 @@ if gadgetHandler:IsSyncedCode() then
         pending_lab = pendingLab, pending_mex = pendingMex, pending_econ = pendingEcon,
         last_target_cell = (ctx.lastTargetCell or 0) / 16.0,
         en_m_inc = enMIncCur, en_e_inc = enEIncCur,
+        uncapped_home_mexes = uncappedHomeMexes,
+        dmg_dealt = ctx.totalDmgDealt or 0,
         wasted_act = curWasted
       },
       final_stats = finalStats, grid = grid, ally_roles = allyRoles, enemy_roles = enemyRoles

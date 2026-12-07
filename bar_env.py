@@ -412,20 +412,42 @@ class BeyondAllReasonEnv(gym.Env):
             reward += 0.015 * enemy_loss
         self.prev_enemy_metal = e["enemy_metal"]
 
+        dealt_eco_or_sig_dmg = False
+        if enemy_loss >= 150.0:
+            dealt_eco_or_sig_dmg = True
+
         en_m_inc = float(e.get("en_m_inc", 0.0))
         en_e_inc = float(e.get("en_e_inc", 0.0))
         if self.prev_en_m_inc is not None and en_m_inc > 0:
             en_m_drop = self.prev_en_m_inc - en_m_inc
             if en_m_drop > 0.2:
                 reward += 2.0 * en_m_drop
+                dealt_eco_or_sig_dmg = True
         if self.prev_en_e_inc is not None and en_e_inc > 0:
             en_e_drop = self.prev_en_e_inc - en_e_inc
             if en_e_drop > 5.0:
                 reward += 0.04 * en_e_drop
+                dealt_eco_or_sig_dmg = True
         if en_m_inc > 0:
             self.prev_en_m_inc = en_m_inc
         if en_e_inc > 0:
             self.prev_en_e_inc = en_e_inc
+
+        dmg_dealt = float(e.get("dmg_dealt", 0.0))
+        dmg_delta = dmg_dealt - self.prev_dmg_dealt
+        if dmg_delta >= 250.0:
+            dealt_eco_or_sig_dmg = True
+        self.prev_dmg_dealt = dmg_dealt
+
+        if dealt_eco_or_sig_dmg:
+            self.last_aggression_frame = frame
+        elif frame >= 5400 and (frame - self.last_aggression_frame) > 3600:
+            stagnation_mult = min(2.0, (frame - self.last_aggression_frame) / 3600.0)
+            reward -= 0.12 * stagnation_mult
+
+        uncapped_home = int(e.get("uncapped_home_mexes", 0))
+        if frame >= 1800 and uncapped_home > 0:
+            reward -= 0.04 * uncapped_home
 
         if self.com_alive and e["com_hp"] <= 0.0 and frame > 60:
             self.com_alive = False
