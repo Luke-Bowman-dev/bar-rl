@@ -75,10 +75,13 @@ if gadgetHandler:IsSyncedCode() then
     local isArm = (prefix == "arm")
     local names = {
       mex = prefix .. "mex", solar = prefix .. "solar", advsolar = prefix .. "advsol", wind = prefix .. "win",
-      nano = prefix .. "nanotc", llt = prefix .. "llt",
-      converter = prefix .. "makr", lab1 = prefix .. "lab", lab2 = prefix .. "alab",
+      nano = prefix .. "nanotc", llt = prefix .. "llt", hlt = prefix .. "hlt",
+      radar = prefix .. "rad",
+      converter = prefix .. "makr", converter_t2 = prefix .. "mmkr",
+      lab1 = prefix .. "lab", lab2 = prefix .. "alab",
       airlab = prefix .. "ap", t2_mex = prefix .. "moho",
       fusion = prefix .. "fus", con1 = prefix .. "ck", con2 = prefix .. "ack",
+      assist_bot = isArm and "armfark" or "corfast",
       scout   = isArm and "armflea" or "corak",
       raider  = isArm and "armpw"   or "corak",
       riot    = isArm and "armham"  or "corthud",
@@ -375,8 +378,9 @@ if gadgetHandler:IsSyncedCode() then
     maxRange = maxRange or 700
     local assisted = false
     for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
-      local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
-      if def and def.isBuilder and not def.isFactory and not def.canResurrect then
+      local dID = Spring.GetUnitDefID(uID)
+      local def = UnitDefs[dID or -1]
+      if def and def.isBuilder and not def.isFactory and not def.canResurrect and dID ~= ctx.unitDefMap.assist_bot then
         local isBusyBuilding = Spring.GetUnitIsBuilding(uID)
         local ux, _, uz = Spring.GetUnitPosition(uID)
         if not isBusyBuilding and ux and ((ux - tx)^2 + (uz - tz)^2) <= maxRange^2 then
@@ -409,11 +413,12 @@ if gadgetHandler:IsSyncedCode() then
     local bestUnit, bestQ = nil, 999
     local nowF = Spring.GetGameFrame()
     for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
-      local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+      local dID = Spring.GetUnitDefID(uID)
+      local def = UnitDefs[dID or -1]
       local exiting = ctx.exitingFactoryUntil and (ctx.exitingFactoryUntil[uID] or 0) > nowF
       local isCom = def and def.customParams and def.customParams.iscommander
       local locked = (not isCom) and ctx.conLockedUntil and (ctx.conLockedUntil[uID] or 0) > nowF
-      if not exiting and not locked and def and def.isBuilder and not def.isFactory and not def.isBuilding and def.canMove and not def.canResurrect then
+      if not exiting and not locked and dID ~= ctx.unitDefMap.assist_bot and def and def.isBuilder and not def.isFactory and not def.isBuilding and def.canMove and not def.canResurrect then
         local isCom = def.customParams and def.customParams.iscommander
         if not (preferT2 and (def.techLevel or 1) < 2) then
           local q = Spring.GetUnitCommands(uID, 5)
@@ -434,10 +439,11 @@ if gadgetHandler:IsSyncedCode() then
     local bestUnit, bestScore, bestQ = nil, math.huge, 999
     local nowF = Spring.GetGameFrame()
     for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
-      local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+      local dID = Spring.GetUnitDefID(uID)
+      local def = UnitDefs[dID or -1]
       local exiting = ctx.exitingFactoryUntil and (ctx.exitingFactoryUntil[uID] or 0) > nowF
       local locked = ctx.conLockedUntil and (ctx.conLockedUntil[uID] or 0) > nowF
-      if not exiting and not locked and (allowBaseCon ~= false or uID ~= ctx.baseConID) and def and def.isBuilder and not def.isFactory and not def.isBuilding and def.canMove and not def.canResurrect and not (def.customParams and def.customParams.iscommander) then
+      if not exiting and not locked and dID ~= ctx.unitDefMap.assist_bot and (allowBaseCon ~= false or uID ~= ctx.baseConID) and def and def.isBuilder and not def.isFactory and not def.isBuilding and def.canMove and not def.canResurrect and not (def.customParams and def.customParams.iscommander) then
         local q = Spring.GetUnitCommands(uID, 5)
         local qLen = (q and #q) or 0
         if qLen == 1 and q[1] and (q[1].id == CMD.GUARD or q[1].id == CMD.REPAIR) then qLen = 0 end
@@ -510,30 +516,39 @@ if gadgetHandler:IsSyncedCode() then
   end
 
 
-  local function isPathReachableWithin(builder, tx, tz, maxPathDist, startX, startZ)
-    if not Spring.RequestPath then return true end
-    local defID = Spring.GetUnitDefID(builder)
-    local moveID = defID and UnitDefs[defID] and UnitDefs[defID].moveDef and UnitDefs[defID].moveDef.id
-    if not moveID then return true end
+  local function getPathDistance(builder, tx, tz, maxPathDist, startX, startZ)
     local bx, by, bz = Spring.GetUnitPosition(builder)
     if startX and startZ then
       bx, bz = startX, startZ
       by = Spring.GetGroundHeight(bx, bz) or by or 0
     end
-    if not bx then return true end
+    if not bx then return 0 end
+    local straight = math.sqrt((tx - bx)^2 + (tz - bz)^2)
+    if not Spring.RequestPath then return straight end
+    local defID = Spring.GetUnitDefID(builder)
+    local moveID = defID and UnitDefs[defID] and UnitDefs[defID].moveDef and UnitDefs[defID].moveDef.id
+    if not moveID then return straight end
     local ty = Spring.GetGroundHeight(tx, tz) or 0
     local path = Spring.RequestPath(moveID, bx, by, bz, tx, ty, tz, 48)
-    if not path or not path.GetPathWayPoints then return true end
+    if not path or not path.GetPathWayPoints then return straight end
     local pts = path:GetPathWayPoints()
-    if not pts or #pts < 2 then return true end
+    if not pts or #pts < 2 then return straight end
+    local lastPt = pts[#pts]
+    if lastPt and ((lastPt[1] - tx)^2 + (lastPt[3] - tz)^2) > 160^2 then
+      return math.huge
+    end
     local total = 0
     for i = 2, #pts do
       local dx = pts[i][1] - pts[i - 1][1]
       local dz = pts[i][3] - pts[i - 1][3]
       total = total + math.sqrt(dx * dx + dz * dz)
-      if total > maxPathDist then return false end
+      if maxPathDist and total > maxPathDist then return math.huge end
     end
-    return true
+    return total
+  end
+
+  local function isPathReachableWithin(builder, tx, tz, maxPathDist, startX, startZ)
+    return getPathDistance(builder, tx, tz, maxPathDist, startX, startZ) <= maxPathDist
   end
 
   local function getBuilderAnchorPos(ctx, builder)
@@ -575,17 +590,21 @@ if gadgetHandler:IsSyncedCode() then
     local isEnergy = (buildDefID == ctx.unitDefMap.wind or buildDefID == ctx.unitDefMap.solar or buildDefID == ctx.unitDefMap.advsolar or buildDefID == ctx.unitDefMap.fusion)
     local urgentE = isEnergy and ((eCur / math.max(eStor, 1)) < 0.25)
     local opts = (buildDefID == ctx.unitDefMap.advsolar) and (isBusy and {"shift"} or {}) or (urgentE and {"alt"} or (isBusy and {"shift"} or {}))
+    local uxNow, _, uzNow = Spring.GetUnitPosition(builder)
+    local bDefObj = UnitDefs[Spring.GetUnitDefID(builder) or -1]
+    local isComBuilder = bDefObj and bDefObj.customParams and bDefObj.customParams.iscommander
     local bx, bz = getBuilderAnchorPos(ctx, builder)
-    if not preferCom and (ctx.baseConID == builder or buildDefID == ctx.unitDefMap.advsolar) then
+    if isComBuilder or (not preferCom and (ctx.baseConID == builder or buildDefID == ctx.unitDefMap.advsolar)) then
       bx, bz = ctx.homeX, ctx.homeZ
     end
-    local maxR = (ctx.baseConID == builder) and 520 or 900
+    local minClearSq = isComBuilder and 132^2 or 72^2
+    local maxR = isComBuilder and 480 or ((ctx.baseConID == builder) and 520 or 900)
     local step = 32
     local candidates = {}
     for dx = -maxR, maxR, step do
       for dz = -maxR, maxR, step do
         local dSq = dx * dx + dz * dz
-        if dSq >= 48^2 and dSq <= maxR^2 then
+        if dSq >= minClearSq and dSq <= maxR^2 then
           candidates[#candidates + 1] = {tx = bx + dx, tz = bz + dz, d = dSq}
         end
       end
@@ -596,15 +615,64 @@ if gadgetHandler:IsSyncedCode() then
       local tz = math.max(64, math.min(mapZ - 64, c.tz))
       local px, py, pz = Spring.Pos2BuildPos(buildDefID, tx, 0, tz)
       if px and not isBlockingFactoryExit(ctx, px, pz, buildDefID) then
+        local tooCloseNow = uxNow and ((px - uxNow)^2 + (pz - uzNow)^2 < minClearSq)
         local onMex = false
         for _, s in ipairs(metalSpots) do
           if (s.x - px)^2 + (s.z - pz)^2 < 95^2 then onMex = true break end
         end
-        if not onMex and Spring.TestBuildOrder(buildDefID, px, py, pz, 0) > 0 then
-          local res = Spring.GiveOrderToUnit(builder, -buildDefID, {px, py, pz, 0}, opts)
-          local qAfter = Spring.GetUnitCommands(builder, 5)
+        if not tooCloseNow and not onMex and Spring.TestBuildOrder(buildDefID, px, py, pz, 0) > 0 then
+          Spring.GiveOrderToUnit(builder, -buildDefID, {px, py, pz, 0}, opts)
           lockCon(ctx, builder)
           return true
+        end
+      end
+    end
+    return false
+  end
+
+  local function getCompletedNanos(ctx)
+    local nanos = {}
+    if not ctx.unitDefMap.nano then return nanos end
+    for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      if Spring.GetUnitDefID(uID) == ctx.unitDefMap.nano then
+        local _, _, _, _, prog = Spring.GetUnitHealth(uID)
+        if not prog or prog >= 1.0 then
+          nanos[#nanos + 1] = uID
+        end
+      end
+    end
+    return nanos
+  end
+
+  local function placeNearNano(ctx, buildDefID, opts)
+    if not buildDefID then return false end
+    local nanos = getCompletedNanos(ctx)
+    if #nanos == 0 then return false end
+    local builder, isBusy = findNonComBuilder(ctx, 4)
+    if not builder then return false end
+    local useOpts = opts or (isBusy and {"shift"} or {})
+    for _, nID in ipairs(nanos) do
+      local nx, _, nz = Spring.GetUnitPosition(nID)
+      if nx and nz then
+        local spots = {}
+        for dx = -340, 340, 48 do
+          for dz = -340, 340, 48 do
+            local dSq = dx * dx + dz * dz
+            if dSq >= 96^2 and dSq <= 340^2 then
+              spots[#spots + 1] = {tx = nx + dx, tz = nz + dz, d = dSq}
+            end
+          end
+        end
+        table.sort(spots, function(a, b) return a.d < b.d end)
+        for _, sp in ipairs(spots) do
+          local tx = math.max(64, math.min(mapX - 64, sp.tx))
+          local tz = math.max(64, math.min(mapZ - 64, sp.tz))
+          local px, py, pz = Spring.Pos2BuildPos(buildDefID, tx, 0, tz)
+          if px and not isBlockingFactoryExit(ctx, px, pz, buildDefID) and Spring.TestBuildOrder(buildDefID, px, py, pz, 0) > 0 then
+            Spring.GiveOrderToUnit(builder, -buildDefID, {px, py, pz, 0}, useOpts)
+            lockCon(ctx, builder)
+            return true
+          end
         end
       end
     end
@@ -641,35 +709,61 @@ if gadgetHandler:IsSyncedCode() then
     return false
   end
 
-   local function findBestMexSpot(ctx, builder)
+   local function findBestMexSpot(ctx, builder, useMoho)
     if #metalSpots == 0 then scanMetalSpots() end
-    local mexDef = ctx.unitDefMap.mex
+    local mexDef = (useMoho and ctx.unitDefMap.t2_mex) or ctx.unitDefMap.mex
     if not mexDef or not builder then return nil end
     local bDef = UnitDefs[Spring.GetUnitDefID(builder) or -1]
     local isCom = bDef and bDef.customParams and bDef.customParams.iscommander
     local isBaseCon = (ctx.baseConID == builder)
     local canFloat = bDef and (bDef.moveDef and (bDef.moveDef.depth or 0) > 40)
     local bx, bz = getBuilderAnchorPos(ctx, builder)
-    local bestX, bestY, bestZ, bestIdx, bestScore = nil, nil, nil, nil, math.huge
     local nowFrame = Spring.GetGameFrame()
+    local shortlist = {}
     for idx, spot in ipairs(metalSpots) do
-      if (ctx.blockedSpots[idx] or 0) <= nowFrame and (ctx.pendingMexSpots[idx] or 0) <= nowFrame then
+      if (ctx.pendingMexSpots[idx] or 0) <= nowFrame then
         local gH = Spring.GetGroundHeight(spot.x, spot.z) or 0
-        local dHome = (spot.x - ctx.homeX)^2 + (spot.z - ctx.homeZ)^2
-        local pathOK = (not isCom and not isBaseCon) or isPathReachableWithin(builder, spot.x, spot.z, isCom and 480 or 580, bx, bz)
-        if (canFloat or gH >= -18) and not (isCom and dHome > 360^2) and not (isBaseCon and dHome > 450^2) and pathOK and not isMexSpotThreatened(ctx, spot.x, spot.z) then
+        local dHomeSq = (spot.x - ctx.homeX)^2 + (spot.z - ctx.homeZ)^2
+        if (canFloat or gH >= -18) and not (isCom and dHomeSq > 360^2) and not (isBaseCon and dHomeSq > 450^2) and not isMexSpotThreatened(ctx, spot.x, spot.z) then
           local px, py, pz = Spring.Pos2BuildPos(mexDef, spot.x, 0, spot.z)
-          local occupied = false
-          if px then
-            for _, u in ipairs(Spring.GetUnitsInCylinder(px, pz, 48, ctx.id)) do
-              if Spring.GetUnitDefID(u) == mexDef then occupied = true break end
+          local occupied, hasT1Mex = false, false
+          for _, u in ipairs(Spring.GetUnitsInCylinder(spot.x, spot.z, 64, ctx.id)) do
+            local uDef = Spring.GetUnitDefID(u)
+            if uDef == ctx.unitDefMap.t2_mex then
+              occupied = true
+              break
+            elseif uDef == ctx.unitDefMap.mex then
+              if useMoho then
+                hasT1Mex = true
+                local mx0, my0, mz0 = Spring.GetUnitPosition(u)
+                if mx0 and mz0 then px, py, pz = mx0, my0, mz0 end
+              else
+                occupied = true
+                break
+              end
             end
           end
-          if px and not occupied and (Spring.TestBuildOrder(mexDef, px, py, pz, 0) > 0 or ((px - bx)^2 + (pz - bz)^2 < 160^2)) then
-            local dBuilder = (px - bx)^2 + (pz - bz)^2
-            local score = dHome * 0.65 + dBuilder * 0.35
-            if score < bestScore then bestScore, bestX, bestY, bestZ, bestIdx = score, px, py, pz, idx end
+          if px and not occupied and (hasT1Mex or Spring.TestBuildOrder(mexDef, px, py, pz, 0) > 0 or ((px - bx)^2 + (pz - bz)^2 < 160^2)) then
+            local straightD = math.sqrt((px - bx)^2 + (pz - bz)^2)
+            local homeD = math.sqrt(dHomeSq)
+            shortlist[#shortlist + 1] = {px = px, py = py, pz = pz, idx = idx, pre = straightD * 0.85 + homeD * 0.15, homeD = homeD, hasT1Mex = hasT1Mex}
           end
+        end
+      end
+    end
+    table.sort(shortlist, function(a, b) return a.pre < b.pre end)
+    local bestX, bestY, bestZ, bestIdx, bestScore = nil, nil, nil, nil, math.huge
+    local maxLimit = isCom and 480 or (isBaseCon and 580 or nil)
+    for i = 1, math.min(#shortlist, 12) do
+      local c = shortlist[i]
+      local pathD = getPathDistance(builder, c.px, c.pz, maxLimit, bx, bz)
+      if pathD >= math.huge and c.hasT1Mex then
+        pathD = c.homeD
+      end
+      if pathD < math.huge then
+        local score = pathD * 0.85 + c.homeD * 0.15
+        if score < bestScore then
+          bestScore, bestX, bestY, bestZ, bestIdx = score, c.px, c.py, c.pz, c.idx
         end
       end
     end
@@ -688,7 +782,7 @@ if gadgetHandler:IsSyncedCode() then
       builder, isBusy = findBuilder(ctx, false, 3)
     end
     local mexToBuild = useMoho and ctx.unitDefMap.t2_mex or ctx.unitDefMap.mex
-    local bestX, bestY, bestZ, bestIdx = findBestMexSpot(ctx, builder)
+    local bestX, bestY, bestZ, bestIdx = findBestMexSpot(ctx, builder, useMoho)
     if bestX and mexToBuild then
       local opts = isBusy and {"shift"} or {}
       ctx.pendingMexSpots[bestIdx] = Spring.GetGameFrame() + 1350
@@ -882,11 +976,6 @@ if gadgetHandler:IsSyncedCode() then
     return endDistSq <= 420^2
   end
 
-  local function orderDefensiveLine(ctx, tx, tz, squad)
-    local army = squad or getSquadUnits(ctx, "defend")
-    return stageAndOrderSquad(ctx, army, CMD.FIGHT, tx, tz, math.min(340, 90 + #army * 18))
-  end
-
   local function hasEnemyTurretNear(ctx, cx, cz, radius)
     for _, uID in ipairs(Spring.GetUnitsInCylinder(cx, cz, radius)) do
       local uTeam = Spring.GetUnitTeam(uID)
@@ -896,12 +985,30 @@ if gadgetHandler:IsSyncedCode() then
           local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
           if def and def.isBuilding and def.weapons and #def.weapons > 0 then
             local tx, _, tz = Spring.GetUnitPosition(uID)
-            return true, tx, tz
+            return true, tx, tz, uID
           end
         end
       end
     end
-    return false, nil, nil
+    return false, nil, nil, nil
+  end
+
+  local function findClosestEnemyNearHome(ctx, radius)
+    local nearX, nearZ, bestD = nil, nil, math.huge
+    for _, uID in ipairs(Spring.GetUnitsInCylinder(ctx.homeX, ctx.homeZ, radius)) do
+      local uTeam = Spring.GetUnitTeam(uID)
+      if uTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, uTeam) then
+        local los = Spring.GetUnitLosState(uID, ctx.id)
+        if los and (los.los or los.radar) then
+          local ex, _, ez = Spring.GetUnitPosition(uID)
+          if ex and ez then
+            local d = (ex - ctx.homeX)^2 + (ez - ctx.homeZ)^2
+            if d < bestD then bestD, nearX, nearZ = d, ex, ez end
+          end
+        end
+      end
+    end
+    return nearX, nearZ
   end
 
   local function orderGridAttack(ctx, normCellIdx)
@@ -977,6 +1084,22 @@ if gadgetHandler:IsSyncedCode() then
     local maxArc = math.min(mapX, mapZ) * 0.16
     local arcWidth = math.min(maxArc, 90 + #squad * 18)
 
+    local cellTargets = {}
+    for _, eID in ipairs(Spring.GetUnitsInCylinder(tx, tz, 820)) do
+      local eTeam = Spring.GetUnitTeam(eID)
+      if eTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, eTeam) then
+        local los = Spring.GetUnitLosState(eID, ctx.id)
+        if los and (los.los or los.radar) then
+          local ex, _, ez = Spring.GetUnitPosition(eID)
+          if ex and ez then
+            cellTargets[#cellTargets + 1] = {id = eID, x = ex, z = ez, d = (ex - leadX)^2 + (ez - leadZ)^2}
+          end
+        end
+      end
+    end
+    table.sort(cellTargets, function(a, b) return a.d < b.d end)
+
+    local sweepR = math.min(mapX, mapZ) * 0.11
     for i, uID in ipairs(squad) do
       local defID = Spring.GetUnitDefID(uID)
       local def = UnitDefs[defID or -1]
@@ -986,130 +1109,19 @@ if gadgetHandler:IsSyncedCode() then
       local rawX = tx + px * (t * arcWidth) - fx * curveBack
       local rawZ = tz + pz * (t * arcWidth) - fz * curveBack
       local wx, wz = snapWalkablePos(defID, rawX, rawZ)
-      Spring.GiveOrderToUnit(uID, CMD.FIGHT, {wx, Spring.GetGroundHeight(wx, wz), wz}, {})
+      if #cellTargets > 0 then
+        local priTgt = cellTargets[((i - 1) % math.min(#cellTargets, 3)) + 1]
+        Spring.GiveOrderToUnit(uID, CMD.FIGHT, {priTgt.x, Spring.GetGroundHeight(priTgt.x, priTgt.z), priTgt.z}, {})
+        Spring.GiveOrderToUnit(uID, CMD.PATROL, {wx, Spring.GetGroundHeight(wx, wz), wz}, {"shift"})
+      else
+        local sx1, sz1 = snapWalkablePos(defID, tx + px * sweepR, tz + pz * sweepR)
+        local sx2, sz2 = snapWalkablePos(defID, tx - px * sweepR, tz - pz * sweepR)
+        Spring.GiveOrderToUnit(uID, CMD.FIGHT, {wx, Spring.GetGroundHeight(wx, wz), wz}, {})
+        Spring.GiveOrderToUnit(uID, CMD.PATROL, {sx1, Spring.GetGroundHeight(sx1, sz1), sz1}, {"shift"})
+        Spring.GiveOrderToUnit(uID, CMD.PATROL, {sx2, Spring.GetGroundHeight(sx2, sz2), sz2}, {"shift"})
+      end
     end
     return true
-  end
-
-
-  local function getEnemyMetalAround(ctx, cx, cz, radius)
-    local enMetal, nearX, nearZ, bestD = 0, nil, nil, math.huge
-    for _, uID in ipairs(Spring.GetUnitsInCylinder(cx, cz, radius)) do
-      local uTeam = Spring.GetUnitTeam(uID)
-      if uTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, uTeam) then
-        local los = Spring.GetUnitLosState(uID, ctx.id)
-        if los and (los.los or los.radar) then
-          local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
-          enMetal = enMetal + ((def and def.metalCost) or 65)
-          local ex, _, ez = Spring.GetUnitPosition(uID)
-          if ex and ez then
-            local d = (ex - cx)^2 + (ez - cz)^2
-            if d < bestD then bestD, nearX, nearZ = d, ex, ez end
-          end
-        end
-      end
-    end
-    return enMetal, nearX, nearZ
-  end
-
-  local function orderMexDefense(ctx)
-    local allArmy = getCombatUnits(ctx)
-    if #allArmy == 0 then return false end
-    if #metalSpots == 0 then scanMetalSpots() end
-    local nowFrame = Spring.GetGameFrame()
-    ctx.unitRole = ctx.unitRole or {}
-
-    local threats = {}
-    local baseEnMetal, baseEx, baseEz = getEnemyMetalAround(ctx, ctx.homeX, ctx.homeZ, 850)
-    if baseEnMetal > 0 then
-      threats[#threats + 1] = {x = baseEx or ctx.homeX, z = baseEz or ctx.homeZ, pri = 1, dHome = 0, enMetal = baseEnMetal}
-    end
-
-    for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
-      local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
-      local isConOrRez = def and ((def.isBuilder and not def.isFactory) or def.canResurrect)
-      local isCom = def and def.customParams and def.customParams.iscommander
-      if isConOrRez and not isCom then
-        local ux, _, uz = Spring.GetUnitPosition(uID)
-        if ux and uz then
-          local conEnMetal, cEx, cEz = getEnemyMetalAround(ctx, ux, uz, 480)
-          if conEnMetal > 0 then
-            local dHome = (ux - ctx.homeX)^2 + (uz - ctx.homeZ)^2
-            threats[#threats + 1] = {x = cEx or ux, z = cEz or uz, pri = 2, dHome = dHome, enMetal = conEnMetal}
-          end
-        end
-      end
-    end
-
-    for _, s in ipairs(metalSpots) do
-      local dHome = (s.x - ctx.homeX)^2 + (s.z - ctx.homeZ)^2
-      local dEnemy = (s.x - ctx.enemyX)^2 + (s.z - ctx.enemyZ)^2
-      local owned = false
-      for _, u in ipairs(Spring.GetUnitsInCylinder(s.x, s.z, 64, ctx.id)) do
-        if Spring.GetUnitDefID(u) == ctx.unitDefMap.mex then owned = true break end
-      end
-      if owned or dHome <= dEnemy * 1.4 then
-        local enMetal, mEx, mEz = getEnemyMetalAround(ctx, s.x, s.z, 480)
-        if enMetal > 0 then
-          threats[#threats + 1] = {x = mEx or s.x, z = mEz or s.z, pri = 3, dHome = dHome, enMetal = enMetal}
-        end
-      end
-    end
-
-    if #threats > 0 then
-      table.sort(threats, function(a, b)
-        if a.pri ~= b.pri then return a.pri < b.pri end
-        return a.dHome < b.dHome
-      end)
-      local tgt = threats[ 1 ]
-      local candidates = {}
-      for _, uID in ipairs(allArmy) do
-        local rec = ctx.unitRole[uID]
-        local q = Spring.GetUnitCommands(uID, 1)
-        local activeRole = (rec and rec.untilFrame > nowFrame and q and #q > 0) and rec.role or nil
-        if not activeRole or activeRole:find("^cell_") or tgt.pri == 1 then
-          local ux, _, uz = Spring.GetUnitPosition(uID)
-          local dSpot = ux and ((ux - tgt.x)^2 + (uz - tgt.z)^2) or 1e12
-          local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
-          local isRaider = def and ((def.speed or 0) >= 85)
-          local score = dSpot - (isRaider and 450^2 or 0)
-          candidates[#candidates + 1] = {id = uID, score = score, cost = (def and def.metalCost) or 65}
-        end
-      end
-      table.sort(candidates, function(a, b) return a.score < b.score end)
-      local sentMetal, targetMetal, defSquad = 0, tgt.enMetal * 1.25, {}
-      for _, c in ipairs(candidates) do
-        if sentMetal >= targetMetal then break end
-        ctx.unitRole[c.id] = {role = "defend", untilFrame = nowFrame + 900}
-        defSquad[#defSquad + 1] = c.id
-        sentMetal = sentMetal + c.cost
-      end
-      if #defSquad > 0 then
-        local pdx, pdz = ctx.enemyX - tgt.x, ctx.enemyZ - tgt.z
-        local pLen = math.max(math.sqrt(pdx*pdx + pdz*pdz), 1)
-        local chaseDist = math.min(950, pLen * 0.65)
-        local pursueX = math.max(80, math.min(mapX - 80, tgt.x + (pdx / pLen) * chaseDist))
-        local pursueZ = math.max(80, math.min(mapZ - 80, tgt.z + (pdz / pLen) * chaseDist))
-        for _, uID in ipairs(defSquad) do
-          Spring.GiveOrderToUnit(uID, CMD.FIGHT, {tgt.x, Spring.GetGroundHeight(tgt.x, tgt.z), tgt.z}, {})
-          Spring.GiveOrderToUnit(uID, CMD.FIGHT, {pursueX, Spring.GetGroundHeight(pursueX, pursueZ), pursueZ}, {"shift"})
-        end
-        return true
-      end
-    end
-
-    local idleDef = {}
-    for _, uID in ipairs(allArmy) do
-      local rec = ctx.unitRole[uID]
-      local q = Spring.GetUnitCommands(uID, 1)
-      local activeRole = (rec and rec.untilFrame > nowFrame and q and #q > 0) and rec.role or nil
-      if not activeRole then
-        ctx.unitRole[uID] = {role = "defend", untilFrame = nowFrame + 450}
-        idleDef[#idleDef + 1] = uID
-      end
-    end
-    if #idleDef == 0 then return false end
-    return orderDefensiveLine(ctx, ctx.homeX + (ctx.enemyX - ctx.homeX) * 0.38, ctx.homeZ + (ctx.enemyZ - ctx.homeZ) * 0.38, idleDef)
   end
 
   local function patrolEnemyExpansions(ctx)
@@ -1209,10 +1221,15 @@ if gadgetHandler:IsSyncedCode() then
       end
     end
 
-    if friendlyWreckMetal > 500 and bestFX then
-      local ty = Spring.GetGroundHeight(bestFX, bestFZ)
+    local mCur, mStor, mPull, mInc = Spring.GetTeamResources(ctx.id, "metal")
+    local metalStalling = ((mCur / math.max(mStor, 1)) < 0.20) and (mInc < mPull)
+
+    if (metalStalling or friendlyWreckMetal > 500) and (bestFX or bestBX or bestMX) then
+      local rxTgt = bestFX or bestBX or bestMX
+      local rzTgt = bestFZ or bestBZ or bestMZ
+      local ty = Spring.GetGroundHeight(rxTgt, rzTgt)
       for _, uID in ipairs(rezUnits) do
-        Spring.GiveOrderToUnit(uID, CMD.RECLAIM, {bestFX, ty, bestFZ, 250}, {})
+        Spring.GiveOrderToUnit(uID, CMD.RECLAIM, {rxTgt, ty, rzTgt, 260}, {})
       end
       return true
     end
@@ -1287,8 +1304,11 @@ if gadgetHandler:IsSyncedCode() then
     local mRatio, eRatio = mCur / math.max(mStor, 1), eCur / math.max(eStor, 1)
 
     local f1, f2 = findFactory(ctx, 1), findFactory(ctx, 2)
+    local bMex2 = uMap.t2_mex and findBuilder(ctx, true, 3)
     local bMex = findBuilder(ctx, false, 3)
-    if bMex and findBestMexSpot(ctx, bMex) then mask[2] = 1 end -- Act 1: Build Mex
+    if (bMex2 and findBestMexSpot(ctx, bMex2, true)) or (bMex and findBestMexSpot(ctx, bMex, false)) then
+      mask[2] = 1 -- Act 1: Build Mex (T1 or T2 Moho upgrade)
+    end
     local useAdvSolar = ((eInc or 0) >= 200.0 and uMap.advsolar ~= nil)
     local needEnergy = (not f1)
       or ((eInc or 0) < 500.0 and (eRatio < 0.75 or eInc < ePull + 45) and not (mRatio < 0.15 and eRatio > 0.35))
@@ -1297,7 +1317,8 @@ if gadgetHandler:IsSyncedCode() then
       mask[ 3 ] = 1 -- Act 2: Build Wind/Solar (< 200 E/s) or Adv Solar only (>= 200 E/s)
     end
     local canBuildNano = (mRatio > 0.55 and mInc > mPull + 3.0 and eRatio > 0.40 and uMap.nano and findNonComBuilder(ctx, 3))
-    local canBuildConv = (f1 ~= nil and (eRatio > 0.65 and eInc > ePull + 25) and uMap.converter and findBuilder(ctx, false, 3, true))
+    local useT2Conv = ((eInc or 0) >= 350.0 and uMap.converter_t2 and findBuilder(ctx, true, 3))
+    local canBuildConv = (f1 ~= nil and (eRatio > 0.65 and eInc > ePull + 25) and (useT2Conv or (uMap.converter and findBuilder(ctx, false, 3, true))))
     if canBuildNano or canBuildConv then
       mask[ 4 ] = 1 -- Act 3: Nano (only with positive metal surplus) / Converter
     end
@@ -1319,7 +1340,9 @@ if gadgetHandler:IsSyncedCode() then
       mask[ 5 ] = 1 -- Act 4: Build T1 Bot Lab after at least 1 Mex and 1 Wind/Solar
     end
 
-    if f1 and not f2 and not hasQueuedBuilding(ctx, uMap.lab2) and mInc >= 16.0 and (eInc or 0) >= 380.0 and findBuilder(ctx, false, 4) then mask[6] = 1 end -- Act 5: T2 Bot Lab
+    if f1 and not f2 and not hasQueuedBuilding(ctx, uMap.lab2) and mInc >= 16.0 and (eInc or 0) >= 380.0 and #getCompletedNanos(ctx) > 0 and findNonComBuilder(ctx, 4) then
+      mask[6] = 1 -- Act 5: T2 Bot Lab within Nano range
+    end
     if uMap.fusion and mInc >= 18.0 and (eInc or 0) >= 420.0 and findBuilder(ctx, true, 2) then mask[7] = 1 end -- Act 6: Fusion Reactor
 
     local f1Open = f1 and (getFactoryQueueLen(f1) < 3)
@@ -1337,9 +1360,18 @@ if gadgetHandler:IsSyncedCode() then
 
 
     if not terrainScanned then scanTerrainGrid(uMap.raider) end
+    if f1 and uMap.radar and not hasQueuedBuilding(ctx, uMap.radar) and mInc >= 5.0 and (eInc or 0) >= 80.0 then
+      local radCnt = 0
+      for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+        if Spring.GetUnitDefID(uID) == uMap.radar then radCnt = radCnt + 1 end
+      end
+      local hasRadarBuilder = (radCnt == 0 and findBuilder(ctx, false, 3, true)) or (radCnt >= 1 and findNonComBuilder(ctx, 3, true))
+      if radCnt < 3 and hasRadarBuilder then
+        mask[11] = 1 -- Act 10: Build Radar Tower (1 home + 2 forward flanks)
+      end
+    end
     local army = getCombatUnits(ctx)
     if #army > 0 then
-      if not (ctx.lastCombatAct == 10 and (nowFrame - ctx.lastCombatFrame) < 75) then mask[11] = 1 end
       for cellIdx = 1, 16 do
         local wIdx = getWorldCellIdx(ctx, cellIdx)
         local cell = terrainGrid[wIdx]
@@ -1351,7 +1383,9 @@ if gadgetHandler:IsSyncedCode() then
       if not (ctx.lastCombatAct == 27 and (nowFrame - ctx.lastCombatFrame) < 75) then
         for _, uID in ipairs(army) do
           local hp, maxHp = Spring.GetUnitHealth(uID)
-          if hp and maxHp and (hp / maxHp) < 0.50 then mask[28] = 1 break end -- Act 27: Army Retreat
+          local ux, _, uz = Spring.GetUnitPosition(uID)
+          local farFromHome = ux and ((ux - ctx.homeX)^2 + (uz - ctx.homeZ)^2 > 650^2)
+          if farFromHome and hp and maxHp and (hp / maxHp) < 0.50 then mask[28] = 1 break end -- Act 27: Retreat wounded units outside home
         end
       end
     end
@@ -1377,14 +1411,20 @@ if gadgetHandler:IsSyncedCode() then
       end
     end
 
-    if hasUnprotectedMex and findNonComBuilder(ctx, 3) then mask[30] = 1 end -- Act 29: Mex LLT
+    local homeTurrets = 0
+    for _, uID in ipairs(Spring.GetUnitsInCylinder(ctx.homeX, ctx.homeZ, 650, ctx.id)) do
+      local dID = Spring.GetUnitDefID(uID)
+      if dID == uMap.llt or dID == uMap.hlt then homeTurrets = homeTurrets + 1 end
+    end
+    local needHomeDef = (homeTurrets < 3) and (mInc >= 8.0 or ((nowFrame - ctx.lastDamageFrame) <= 180))
+    if (hasUnprotectedMex or needHomeDef) and findNonComBuilder(ctx, 3) then mask[30] = 1 end -- Act 29: Mex LLT / Base Perimeter Defense
     local qCon1 = f1 and getFactoryQueueLen(f1, uMap.con1) or 0
     local qCon2 = f2 and getFactoryQueueLen(f2, uMap.con2) or 0
     local qRez  = f1 and getFactoryQueueLen(f1, uMap.rez) or 0
     local totalCons = t1Cons + t2Cons + qCon1 + qCon2
     local reqMetalForNextCon = totalCons * 6.0
 
-    if (f2 and uMap.con2 and (t2Cons + qCon2) < 2 and getFactoryQueueLen(f2) < 3 and mInc >= reqMetalForNextCon)
+    if (f2 and uMap.con2 and (ctx.t2BundlesQueued or 0) < 2 and (t2Cons + qCon2) < 2 and not Spring.GetUnitIsBuilding(f2) and getFactoryQueueLen(f2) == 0 and mInc >= reqMetalForNextCon)
       or (f1Open and uMap.con1 and qCon1 == 0 and totalCons < 4 and mInc >= reqMetalForNextCon) then
       mask[31] = 1 -- Act 30: Constructor
     end
@@ -1396,8 +1436,8 @@ if gadgetHandler:IsSyncedCode() then
     if rezCnt >= 1 then mask[37] = 1 end -- Act 36: Rez/Reclaim
 
     local fAir = findFactory(ctx, "air")
-    if f1 and not fAir and uMap.airlab and not hasQueuedBuilding(ctx, uMap.airlab) and mInc >= 14.0 and (eInc or 0) >= 320.0 and findBuilder(ctx, false, 4) then
-      mask[38] = 1 -- Act 37: Build Aircraft Plant
+    if f1 and not fAir and uMap.airlab and not hasQueuedBuilding(ctx, uMap.airlab) and mInc >= 14.0 and (eInc or 0) >= 320.0 and #getCompletedNanos(ctx) > 0 and findNonComBuilder(ctx, 4) then
+      mask[38] = 1 -- Act 37: Build Aircraft Plant within Nano range
     end
     if fAir and getFactoryQueueLen(fAir) < 3 and (uMap.air_fighter or uMap.air_bomber) then
       mask[39] = 1 -- Act 38: Build Air Mix (Scout / Fighter / Bomber)
@@ -1467,8 +1507,12 @@ if gadgetHandler:IsSyncedCode() then
     elseif act == 3 then
       local mCur, mStor, mPull, mInc = Spring.GetTeamResources(ctx.id, "metal")
       local eCur, eStor, ePull, eInc = Spring.GetTeamResources(ctx.id, "energy")
-      if findFactory(ctx, 1) and (eCur / math.max(eStor, 1) > 0.65 and eInc > ePull + 25) and uMap.converter then
-        return buildNearHome(ctx, uMap.converter, false, 3, true)
+      if findFactory(ctx, 1) and (eCur / math.max(eStor, 1) > 0.65 and eInc > ePull + 25) then
+        if (eInc or 0) >= 350.0 and uMap.converter_t2 and findBuilder(ctx, true, 3) then
+          return buildNearHome(ctx, uMap.converter_t2, true, 3)
+        elseif uMap.converter then
+          return buildNearHome(ctx, uMap.converter, false, 3, true)
+        end
       elseif (mCur / math.max(mStor, 1) > 0.55 and mInc > mPull + 3.0) and uMap.nano then
         local existingNano = findUnfinishedBlueprint(ctx, uMap.nano)
         if existingNano and rallyBuildersToAssist(ctx, existingNano, 650) then return true end
@@ -1484,7 +1528,7 @@ if gadgetHandler:IsSyncedCode() then
       return false
     elseif act == 5 then
       if findFactory(ctx, 1) and not findFactory(ctx, 2) and not hasQueuedBuilding(ctx, uMap.lab2) then
-        return buildNearHome(ctx, uMap.lab2, false, 4)
+        return placeNearNano(ctx, uMap.lab2)
       end
       return false
     elseif act == 6 then
@@ -1497,8 +1541,60 @@ if gadgetHandler:IsSyncedCode() then
         return true
       end
       return false
-    elseif act == 10 then
-      if orderMexDefense(ctx) then ctx.lastCombatAct, ctx.lastCombatFrame = act, nowFrame return true end
+        elseif act == 10 then
+      if not uMap.radar or hasQueuedBuilding(ctx, uMap.radar) then return false end
+      local existingRads = {}
+      for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+        if Spring.GetUnitDefID(uID) == uMap.radar then
+          local rx, _, rz = Spring.GetUnitPosition(uID)
+          if rx and rz then existingRads[#existingRads + 1] = {x = rx, z = rz} end
+        end
+      end
+      if #existingRads >= 3 then return false end
+
+      if #existingRads == 0 then
+        return buildNearHome(ctx, uMap.radar, false, 3, true)
+      end
+
+      local builder, isBusy = findNonComBuilder(ctx, 3, false)
+      if not builder then builder, isBusy = findNonComBuilder(ctx, 3, true) end
+      if not builder then return false end
+
+      local dx, dz = (mapX * 0.5) - ctx.homeX, (mapZ * 0.5) - ctx.homeZ
+      local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
+      local fx, fz = dx / len, dz / len
+      local px0, pz0 = -fz, fx
+      local flankSign = (#existingRads == 1) and -1 or 1
+      local fwdDist = math.min(len * 0.72, 1350)
+      local sideDist = math.min(math.min(mapX, mapZ) * 0.24, 1150) * flankSign
+      local anchorX = ctx.homeX + fx * fwdDist + px0 * sideDist
+      local anchorZ = ctx.homeZ + fz * fwdDist + pz0 * sideDist
+
+      local bestPx, bestPy, bestPz, bestH = nil, nil, nil, -1e9
+      for offX = -420, 420, 84 do
+        for offZ = -420, 420, 84 do
+          local tx = math.max(96, math.min(mapX - 96, anchorX + offX))
+          local tz = math.max(96, math.min(mapZ - 96, anchorZ + offZ))
+          local px, py, pz = Spring.Pos2BuildPos(uMap.radar, tx, 0, tz)
+          if px and not isBlockingFactoryExit(ctx, px, pz, uMap.radar) and not isMexSpotThreatened(ctx, px, pz) then
+            local farEnough = true
+            for _, er in ipairs(existingRads) do
+              if (px - er.x)^2 + (pz - er.z)^2 < 1800^2 then farEnough = false break end
+            end
+            if farEnough and Spring.TestBuildOrder(uMap.radar, px, py, pz, 0) > 0 then
+              local gH = Spring.GetGroundHeight(px, pz) or 0
+              if gH > bestH then
+                bestH, bestPx, bestPy, bestPz = gH, px, py, pz
+              end
+            end
+          end
+        end
+      end
+      if bestPx then
+        Spring.GiveOrderToUnit(builder, -uMap.radar, {bestPx, bestPy, bestPz, 0}, isBusy and {"shift"} or {})
+        lockCon(ctx, builder)
+        return true
+      end
       return false
     elseif act >= 11 and act <= 26 then
       if orderGridAttack(ctx, act - 10) then ctx.lastCombatAct, ctx.lastCombatFrame = act, nowFrame return true end
@@ -1508,7 +1604,8 @@ if gadgetHandler:IsSyncedCode() then
       local retreated = false
       for _, uID in ipairs(getCombatUnits(ctx)) do
         local hp, maxHp = Spring.GetUnitHealth(uID)
-        if hp and maxHp and (hp / maxHp) < 0.50 then
+        local ux, _, uz = Spring.GetUnitPosition(uID)
+        if ux and ((ux - ctx.homeX)^2 + (uz - ctx.homeZ)^2 > 650^2) and hp and maxHp and (hp / maxHp) < 0.50 then
           Spring.GiveOrderToUnit(uID, CMD.MOVE, {ctx.homeX, hy, ctx.homeZ}, {})
           retreated = true
         end
@@ -1552,6 +1649,28 @@ if gadgetHandler:IsSyncedCode() then
           end
         end
       end
+      local mCur, _, _, mInc = Spring.GetTeamResources(ctx.id, "metal")
+      local eCur, _, _, eInc = Spring.GetTeamResources(ctx.id, "energy")
+      local turDef = (uMap.hlt and mInc >= 12.0 and (eInc or 0) >= 240.0) and uMap.hlt or uMap.llt
+      local builder, isBusy = findNonComBuilder(ctx, 3, true)
+      if builder and turDef then
+        local dx, dz = ctx.enemyX - ctx.homeX, ctx.enemyZ - ctx.homeZ
+        local dLen = math.max(math.sqrt(dx*dx + dz*dz), 1)
+        local fx, fz = dx / dLen, dz / dLen
+        local px0, pz0 = -fz, fx
+        for _, dist in ipairs({360, 440, 280}) do
+          for _, sideOff in ipairs({0, -180, 180, -320, 320}) do
+            local tx = math.max(80, math.min(mapX - 80, ctx.homeX + fx * dist + px0 * sideOff))
+            local tz = math.max(80, math.min(mapZ - 80, ctx.homeZ + fz * dist + pz0 * sideOff))
+            local px, py, pz = Spring.Pos2BuildPos(turDef, tx, 0, tz)
+            if px and not isBlockingFactoryExit(ctx, px, pz, turDef) and Spring.TestBuildOrder(turDef, px, py, pz, 0) > 0 then
+              Spring.GiveOrderToUnit(builder, -turDef, {px, py, pz, 0}, isBusy and {"shift"} or {})
+              lockCon(ctx, builder)
+              return true
+            end
+          end
+        end
+      end
       return false
     elseif act == 30 then
       local t1Cons, t2Cons = 0, 0
@@ -1563,8 +1682,13 @@ if gadgetHandler:IsSyncedCode() then
       local qCon1 = f1 and getFactoryQueueLen(f1, uMap.con1) or 0
       local qCon2 = f2 and getFactoryQueueLen(f2, uMap.con2) or 0
       local totalCons = t1Cons + t2Cons + qCon1 + qCon2
-      if f2 and uMap.con2 and (t2Cons + qCon2) < 2 and getFactoryQueueLen(f2) < 3 then
-        Spring.GiveOrderToUnit(f2, -uMap.con2, {}, (t2Cons < 1) and {"alt"} or {})
+      if f2 and uMap.con2 and (ctx.t2BundlesQueued or 0) < 2 and (t2Cons + qCon2) < 2 and not Spring.GetUnitIsBuilding(f2) and getFactoryQueueLen(f2) == 0 then
+        ctx.t2BundlesQueued = (ctx.t2BundlesQueued or 0) + 1
+        Spring.GiveOrderToUnit(f2, -uMap.con2, {}, {})
+        if uMap.assist_bot then
+          Spring.GiveOrderToUnit(f2, -uMap.assist_bot, {}, {"shift"})
+          Spring.GiveOrderToUnit(f2, -uMap.assist_bot, {}, {"shift"})
+        end
         return true
       elseif f1 and uMap.con1 and qCon1 == 0 and totalCons < 4 and getFactoryQueueLen(f1) < 3 then
         Spring.GiveOrderToUnit(f1, -uMap.con1, {}, (t1Cons < 2) and {"alt"} or {})
@@ -1589,31 +1713,41 @@ if gadgetHandler:IsSyncedCode() then
     elseif act == 35 then
       local f2 = findFactory(ctx, 2)
       if f2 and getFactoryQueueLen(f2) < 3 then
-        local choices = {uMap.t2_brawler, uMap.t2_skirm, uMap.t2_sniper}
-        local pick = choices[(Spring.GetGameFrame() % 3) + 1]
-        if pick then Spring.GiveOrderToUnit(f2, -pick, {}, {}) return true end
+        local choices = {}
+        if uMap.t2_brawler then choices[#choices + 1] = uMap.t2_brawler end
+        if uMap.t2_skirm then choices[#choices + 1] = uMap.t2_skirm end
+        if uMap.t2_sniper then choices[#choices + 1] = uMap.t2_sniper end
+        if #choices > 0 then
+          local pick = choices[math.random(1, #choices)]
+          Spring.GiveOrderToUnit(f2, -pick, {}, {})
+          return true
+        end
       end
       return false
     elseif act == 36 then
       return orderRezAndReclaim(ctx, false)
     elseif act == 37 then
       if findFactory(ctx, 1) and not findFactory(ctx, "air") and uMap.airlab and not hasQueuedBuilding(ctx, uMap.airlab) then
-        return buildNearHome(ctx, uMap.airlab, false, 4)
+        return placeNearNano(ctx, uMap.airlab)
       end
       return false
     elseif act == 38 then
       local fAir = findFactory(ctx, "air")
       if fAir and getFactoryQueueLen(fAir) < 3 then
-        local airScouts, fighters = 0, 0
+        local airScouts, fighters, bombers = 0, 0, 0
         for _, uID in ipairs(Spring.GetTeamUnits(ctx.id)) do
           local dID = Spring.GetUnitDefID(uID)
           if dID == uMap.air_scout then airScouts = airScouts + 1
-          elseif dID == uMap.air_fighter then fighters = fighters + 1 end
+          elseif dID == uMap.air_fighter then fighters = fighters + 1
+          elseif dID == uMap.air_bomber then bombers = bombers + 1 end
         end
+        local qFighters = uMap.air_fighter and getFactoryQueueLen(fAir, uMap.air_fighter) or 0
+        local qBombers  = uMap.air_bomber and getFactoryQueueLen(fAir, uMap.air_bomber) or 0
+        local totF, totB = fighters + qFighters, bombers + qBombers
         local pick = nil
         if airScouts < 1 and uMap.air_scout then
           pick = uMap.air_scout
-        elseif checkEnemyAir(ctx) and fighters < 4 and uMap.air_fighter then
+        elseif uMap.air_fighter and (totF < 2 or totF <= totB) then
           pick = uMap.air_fighter
         else
           pick = uMap.air_bomber or uMap.air_fighter
@@ -1741,12 +1875,14 @@ if gadgetHandler:IsSyncedCode() then
     ctx.totalMProd = (ctx.totalMProd or 0) + (mInc or 0) * dtSec
     ctx.totalEProd = (ctx.totalEProd or 0) + (eInc or 0) * dtSec
 
-    local enMProd, enEProd = 0, 0
+    local enMProd, enEProd, enMIncCur, enEIncCur = 0, 0, 0, 0
     for _, otherID in ipairs(Spring.GetTeamList()) do
       if otherID ~= tID and otherID ~= gaiaID and not Spring.AreTeamsAllied(tID, otherID) then
         local oCtx = getTeamCtx(otherID)
         local _, _, _, omInc = Spring.GetTeamResources(otherID, "metal")
         local _, _, _, oeInc = Spring.GetTeamResources(otherID, "energy")
+        enMIncCur = enMIncCur + (omInc or 0)
+        enEIncCur = enEIncCur + (oeInc or 0)
         if not oCtx.active then
           oCtx.totalMProd = (oCtx.totalMProd or 0) + (omInc or 0) * dtSec
           oCtx.totalEProd = (oCtx.totalEProd or 0) + (oeInc or 0) * dtSec
@@ -1788,6 +1924,7 @@ if gadgetHandler:IsSyncedCode() then
         apm_ratio = ctx.apmTokens / MAX_TOKENS, min_threat = minThreatDist,
         pending_lab = pendingLab, pending_mex = pendingMex, pending_econ = pendingEcon,
         last_target_cell = (ctx.lastTargetCell or 0) / 16.0,
+        en_m_inc = enMIncCur, en_e_inc = enEIncCur,
         wasted_act = curWasted
       },
       final_stats = finalStats, grid = grid, ally_roles = allyRoles, enemy_roles = enemyRoles
@@ -2061,6 +2198,17 @@ if gadgetHandler:IsSyncedCode() then
               Spring.GiveOrderToUnit(ctx.baseConID, CMD.MOVE, {ctx.homeX, hy, ctx.homeZ}, {})
             end
           end
+          for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+            local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+            if def and def.customParams and def.customParams.iscommander then
+              local cx, _, cz = Spring.GetUnitPosition(uID)
+              if cx and ((cx - ctx.homeX)^2 + (cz - ctx.homeZ)^2) > 550^2 then
+                local hy = Spring.GetGroundHeight(ctx.homeX, ctx.homeZ)
+                Spring.GiveOrderToUnit(uID, CMD.MOVE, {ctx.homeX, hy, ctx.homeZ}, {})
+              end
+              break
+            end
+          end
           ctx.stuckCount = ctx.stuckCount or {}
           ctx.fleeingUntil = ctx.fleeingUntil or {}
           ctx.unitDamagedFrame = ctx.unitDamagedFrame or {}
@@ -2104,9 +2252,6 @@ if gadgetHandler:IsSyncedCode() then
                 if prev and ((x - prev.x)^2 + (z - prev.z)^2 < 12^2) then
                   ctx.stuckCount[uID] = (ctx.stuckCount[uID] or 0) + 1
                   if ctx.stuckCount[uID] >= 2 then
-                    for idx, s in ipairs(metalSpots) do
-                      if (s.x - x)^2 + (s.z - z)^2 < 450^2 then ctx.blockedSpots[idx] = frame + 1800 end
-                    end
                     Spring.GiveOrderToUnit(uID, CMD.STOP, {}, {})
                     ctx.stuckCount[uID] = 0
                   end
@@ -2226,10 +2371,37 @@ if gadgetHandler:IsSyncedCode() then
             end
 
 
+            local comBuildingMex = false
+            if frame >= 3600 and ctx.unitDefMap.mex then
+              for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+                local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+                if def and def.customParams and def.customParams.iscommander then
+                  local q = Spring.GetUnitCommands(uID, 2)
+                  local hasMexCmd = false
+                  for _, cmd in ipairs(q or {}) do
+                    if cmd.id == -ctx.unitDefMap.mex then hasMexCmd = true break end
+                  end
+                  local bTgt = Spring.GetUnitIsBuilding(uID)
+                  local weldingMex = bTgt and (Spring.GetUnitDefID(bTgt) == ctx.unitDefMap.mex)
+                  if hasMexCmd or weldingMex then
+                    comBuildingMex = true
+                  else
+                    local mx, my, mz, mIdx = findBestMexSpot(ctx, uID, false)
+                    if mx then
+                      ctx.pendingMexSpots[mIdx] = frame + 1350
+                      Spring.GiveOrderToUnit(uID, -ctx.unitDefMap.mex, {mx, my, mz, 0}, {})
+                      comBuildingMex = true
+                    end
+                  end
+                  break
+                end
+              end
+            end
+
             local f1Building = f1 and Spring.GetUnitIsBuilding(f1)
             local f1Def = f1Building and Spring.GetUnitDefID(f1Building)
             local isMakingCon = (eRatio >= 0.35) and (f1Def == ctx.unitDefMap.con1 or f1Def == ctx.unitDefMap.con2)
-            if f1 and (isMakingCon or (eRatio > 0.65 and eInc > ePull)) then
+            if not comBuildingMex and f1 and (isMakingCon or (eRatio > 0.65 and eInc > ePull)) then
               for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
                 local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
                 if def and def.customParams and def.customParams.iscommander then
@@ -2262,27 +2434,32 @@ if gadgetHandler:IsSyncedCode() then
           end
           for _, uID in ipairs(getCombatUnits(ctx)) do
             local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
-            if def and (def.speed or 0) >= 85 then
+            if def and not def.canFly then
               local ux, _, uz = Spring.GetUnitPosition(uID)
               local q = Spring.GetUnitCommands(uID, 1)
               local fCmd = q and q[ 1 ] and q[ 1 ].id
-              if ux and uz and fCmd ~= CMD.MOVE then
-                local nearTurret, tx, tz = hasEnemyTurretNear(ctx, ux, uz, 660)
+              local spd = def.speed or 0
+              local wRng = def.maxWeaponRange or 260
+              if ux and uz and spd >= 85 and fCmd ~= CMD.MOVE then
+                local nearTurret, tx, tz, turretID = hasEnemyTurretNear(ctx, ux, uz, 660)
                 if nearTurret and tx and tz then
-                  local myRec = ctx.unitRole and ctx.unitRole[uID]
-                  local myRole = (myRec and myRec.untilFrame > frame) and myRec.role or nil
-                  local squadPawns = 0
-                  if myRole then
-                    for _, aID in ipairs(Spring.GetUnitsInCylinder(ux, uz, 420, tID)) do
-                      if Spring.GetUnitDefID(aID) == ctx.unitDefMap.raider then
-                        local aRec = ctx.unitRole[aID]
-                        if aRec and aRec.untilFrame > frame and aRec.role == myRole then
-                          squadPawns = squadPawns + 1
-                        end
-                      end
+                  local squadRaiders = {}
+                  for _, aID in ipairs(Spring.GetUnitsInCylinder(ux, uz, 460, tID)) do
+                    local aDef = UnitDefs[Spring.GetUnitDefID(aID) or -1]
+                    if aDef and not aDef.isBuilding and not aDef.isBuilder and not aDef.canFly and (aDef.speed or 0) >= 85 then
+                      squadRaiders[#squadRaiders + 1] = aID
                     end
                   end
-                  if squadPawns < 8 then
+                  if #squadRaiders >= 10 and turretID then
+                    for _, rID in ipairs(squadRaiders) do
+                      local rq = Spring.GetUnitCommands(rID, 1)
+                      local rCmd = rq and rq[1] and rq[1].id
+                      local rPar = rq and rq[1] and rq[1].params and rq[1].params[1]
+                      if not (rCmd == CMD.ATTACK and rPar == turretID) then
+                        Spring.GiveOrderToUnit(rID, CMD.ATTACK, {turretID}, {})
+                      end
+                    end
+                  else
                     local awayX, awayZ = ux - tx, uz - tz
                     local aLen = math.max(math.sqrt(awayX*awayX + awayZ*awayZ), 1)
                     local sideX, sideZ = -awayZ / aLen, awayX / aLen
@@ -2291,22 +2468,217 @@ if gadgetHandler:IsSyncedCode() then
                     Spring.GiveOrderToUnit(uID, CMD.MOVE, {bx, Spring.GetGroundHeight(bx, bz), bz}, {"alt"})
                   end
                 end
-              end
-            end
-          end
-
-          if ctx.unitDefMap.air_fighter then
-            for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
-              if Spring.GetUnitDefID(uID) == ctx.unitDefMap.air_fighter then
-                local q = Spring.GetUnitCommands(uID, 1)
-                if not q or #q == 0 then
-                  local mx = (ctx.homeX + ctx.enemyX) * 0.5
-                  local mz = (ctx.homeZ + ctx.enemyZ) * 0.5
-                  Spring.GiveOrderToUnit(uID, CMD.PATROL, {mx, Spring.GetGroundHeight(mx, mz), mz}, {})
+              elseif ux and uz and spd < 85 and wRng >= 260 then
+                local closeTx, closeTz, closeDSq = nil, nil, (wRng * 0.78)^2
+                for _, eID in ipairs(Spring.GetUnitsInCylinder(ux, uz, wRng * 1.05)) do
+                  local eTeam = Spring.GetUnitTeam(eID)
+                  if eTeam ~= tID and not Spring.AreTeamsAllied(tID, eTeam) then
+                    local los = Spring.GetUnitLosState(eID, tID)
+                    if los and (los.los or los.radar) then
+                      local eDef = UnitDefs[Spring.GetUnitDefID(eID) or -1]
+                      local isThreat = eDef and ((eDef.isBuilding and eDef.weapons and #eDef.weapons > 0) or (not eDef.isBuilding and (eDef.maxWeaponRange or 0) > 0))
+                      if isThreat then
+                        local ex, _, ez = Spring.GetUnitPosition(eID)
+                        if ex and ez then
+                          local dSq = (ex - ux)^2 + (ez - uz)^2
+                          if dSq < closeDSq then
+                            closeDSq, closeTx, closeTz = dSq, ex, ez
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
+                if closeTx and closeTz then
+                  local awayX, awayZ = ux - closeTx, uz - closeTz
+                  local aLen = math.max(math.sqrt(awayX*awayX + awayZ*awayZ), 1)
+                  local desiredDist = wRng * 0.94
+                  local kx = math.max(80, math.min(mapX - 80, closeTx + (awayX / aLen) * desiredDist))
+                  local kz = math.max(80, math.min(mapZ - 80, closeTz + (awayZ / aLen) * desiredDist))
+                  Spring.GiveOrderToUnit(uID, CMD.MOVE, {kx, Spring.GetGroundHeight(kx, kz), kz}, {})
+                  Spring.GiveOrderToUnit(uID, CMD.FIGHT, {closeTx, Spring.GetGroundHeight(closeTx, closeTz), closeTz}, {"shift"})
                 end
               end
             end
           end
+
+          local idleFighters, idleBombers = {}, {}
+          local stageX = ctx.homeX + (ctx.enemyX - ctx.homeX) * 0.18
+          local stageZ = ctx.homeZ + (ctx.enemyZ - ctx.homeZ) * 0.18
+          for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+            local dID = Spring.GetUnitDefID(uID)
+            local q = Spring.GetUnitCommands(uID, 1)
+            local fCmd = q and q[1] and q[1].id
+            local idleAir = (not q or #q == 0) or (fCmd == CMD.PATROL)
+            if dID == ctx.unitDefMap.air_scout and (not q or #q == 0) then
+              local wp1x, wp1z = ctx.enemyX, ctx.enemyZ
+              local wp2x, wp2z = mapX - ctx.homeX, ctx.homeZ
+              local wp3x, wp3z = ctx.homeX, mapZ - ctx.homeZ
+              Spring.GiveOrderToUnit(uID, CMD.PATROL, {wp1x, Spring.GetGroundHeight(wp1x, wp1z), wp1z}, {})
+              Spring.GiveOrderToUnit(uID, CMD.PATROL, {wp2x, Spring.GetGroundHeight(wp2x, wp2z), wp2z}, {"shift"})
+              Spring.GiveOrderToUnit(uID, CMD.PATROL, {wp3x, Spring.GetGroundHeight(wp3x, wp3z), wp3z}, {"shift"})
+            elseif dID == ctx.unitDefMap.air_fighter and idleAir then
+              idleFighters[#idleFighters + 1] = uID
+            elseif dID == ctx.unitDefMap.air_bomber and idleAir then
+              idleBombers[#idleBombers + 1] = uID
+            end
+          end
+
+          if (#idleFighters + #idleBombers) >= 4 or (#idleBombers >= 2 and #idleFighters >= 1) then
+            local bestTarget, bestX, bestZ, bestPri = nil, nil, nil, 999
+            for _, eID in ipairs(Spring.GetAllUnits()) do
+              local eTeam = Spring.GetUnitTeam(eID)
+              if eTeam ~= tID and not Spring.AreTeamsAllied(tID, eTeam) then
+                local los = Spring.GetUnitLosState(eID, tID)
+                if los and (los.los or los.radar) then
+                  local eDef = UnitDefs[Spring.GetUnitDefID(eID) or -1]
+                  local pri = (eDef and eDef.isFactory and 1)
+                    or (eDef and eDef.isBuilding and (eDef.extractsMetal or 0) > 0 and 2)
+                    or (eDef and eDef.isBuilding and 3) or 4
+                  if pri < bestPri then
+                    local ex, _, ez = Spring.GetUnitPosition(eID)
+                    if ex and ez then
+                      bestPri, bestTarget, bestX, bestZ = pri, eID, ex, ez
+                    end
+                  end
+                end
+              end
+            end
+            local strikeX, strikeZ = bestX or ctx.enemyX, bestZ or ctx.enemyZ
+            for _, bID in ipairs(idleBombers) do
+              if bestTarget then
+                Spring.GiveOrderToUnit(bID, CMD.ATTACK, {bestTarget}, {})
+              else
+                Spring.GiveOrderToUnit(bID, CMD.FIGHT, {strikeX, Spring.GetGroundHeight(strikeX, strikeZ), strikeZ}, {})
+              end
+            end
+            for _, fID in ipairs(idleFighters) do
+              Spring.GiveOrderToUnit(fID, CMD.FIGHT, {strikeX, Spring.GetGroundHeight(strikeX, strikeZ), strikeZ}, {})
+            end
+          else
+            for _, uID in ipairs(idleFighters) do
+              local q = Spring.GetUnitCommands(uID, 1)
+              if not q or #q == 0 then
+                Spring.GiveOrderToUnit(uID, CMD.PATROL, {stageX, Spring.GetGroundHeight(stageX, stageZ), stageZ}, {})
+              end
+            end
+            for _, uID in ipairs(idleBombers) do
+              local q = Spring.GetUnitCommands(uID, 1)
+              if not q or #q == 0 then
+                Spring.GiveOrderToUnit(uID, CMD.PATROL, {stageX, Spring.GetGroundHeight(stageX, stageZ), stageZ}, {})
+              end
+            end
+          end
+          if ctx.unitDefMap.assist_bot then
+            local t2ConID = nil
+            for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+              if Spring.GetUnitDefID(uID) == ctx.unitDefMap.con2 then
+                t2ConID = uID
+                break
+              end
+            end
+            local guardTgt = t2ConID or findFactory(ctx, 2) or findFactory(ctx, 1)
+            if guardTgt then
+              for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+                if Spring.GetUnitDefID(uID) == ctx.unitDefMap.assist_bot then
+                  local q = Spring.GetUnitCommands(uID, 1)
+                  local fCmd = q and q[1] and q[1].id
+                  local fPar = q and q[1] and q[1].params and q[1].params[1]
+                  if not (fCmd == CMD.GUARD and fPar == guardTgt) then
+                    Spring.GiveOrderToUnit(uID, CMD.GUARD, {guardTgt}, {})
+                  end
+                end
+              end
+            end
+          end
+
+          ctx.idleConFrames = ctx.idleConFrames or {}
+          local facTgt = findFactory(ctx, 2) or findFactory(ctx, 1)
+          for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+            local dID = Spring.GetUnitDefID(uID)
+            local def = UnitDefs[dID or -1]
+            if dID ~= ctx.unitDefMap.assist_bot and def and def.isBuilder and not def.isFactory and not def.canResurrect then
+              local isCom = def.customParams and def.customParams.iscommander
+              local q = Spring.GetUnitCommands(uID, 1)
+              local fCmd = q and q[1] and q[1].id
+              local isFieldCon = (not isCom) and (uID ~= ctx.baseConID)
+              if isFieldCon and fCmd == CMD.GUARD then
+                local mx, my, mz, mIdx = findBestMexSpot(ctx, uID, (def.techLevel or 1) >= 2)
+                if mx then
+                  local mDef = ((def.techLevel or 1) >= 2 and ctx.unitDefMap.t2_mex) or ctx.unitDefMap.mex
+                  ctx.pendingMexSpots[mIdx] = frame + 1350
+                  Spring.GiveOrderToUnit(uID, -mDef, {mx, my, mz, 0}, {})
+                end
+              elseif (not q or #q == 0) and not Spring.GetUnitIsBuilding(uID) then
+                ctx.idleConFrames[uID] = (ctx.idleConFrames[uID] or 0) + 1
+                if ctx.idleConFrames[uID] >= 2 then
+                  if isFieldCon then
+                    local mx, my, mz, mIdx = findBestMexSpot(ctx, uID, (def.techLevel or 1) >= 2)
+                    if mx then
+                      local mDef = ((def.techLevel or 1) >= 2 and ctx.unitDefMap.t2_mex) or ctx.unitDefMap.mex
+                      ctx.pendingMexSpots[mIdx] = frame + 1350
+                      Spring.GiveOrderToUnit(uID, -mDef, {mx, my, mz, 0}, {})
+                    elseif (def.techLevel or 1) >= 2 and ctx.unitDefMap.fusion and buildNearHome(ctx, ctx.unitDefMap.fusion, true, 2) then
+                    elseif (def.techLevel or 1) >= 2 and ctx.unitDefMap.converter_t2 and buildNearHome(ctx, ctx.unitDefMap.converter_t2, true, 3) then
+                    elseif slowBPs[1] then
+                      Spring.GiveOrderToUnit(uID, CMD.REPAIR, {slowBPs[1].id}, {})
+                    elseif facTgt then
+                      Spring.GiveOrderToUnit(uID, CMD.GUARD, {facTgt}, {})
+                    end
+                  else
+                    local didBaseTask = false
+                    if uID == ctx.baseConID then
+                      local mCur, mStor, mPull, mInc = Spring.GetTeamResources(tID, "metal")
+                      local eCur, eStor, ePull, eInc = Spring.GetTeamResources(tID, "energy")
+                      local mRatio, eRatio = mCur / math.max(mStor, 1), eCur / math.max(eStor, 1)
+                      local f1, f2 = findFactory(ctx, 1), findFactory(ctx, 2)
+                      if f1 and not f2 and ctx.unitDefMap.lab2 and not hasQueuedBuilding(ctx, ctx.unitDefMap.lab2) and mInc >= 16.0 and (eInc or 0) >= 380.0 and #getCompletedNanos(ctx) > 0 then
+                        didBaseTask = placeNearNano(ctx, ctx.unitDefMap.lab2, {})
+                      elseif (eInc or 0) >= 160.0 and ctx.unitDefMap.advsolar and (eRatio < 0.80 or (eInc or 0) < (ePull or 0) + 90) then
+                        didBaseTask = buildNearHome(ctx, ctx.unitDefMap.advsolar, false, 4, false)
+                      elseif mRatio > 0.50 and mInc > mPull + 3.0 and eRatio > 0.40 and ctx.unitDefMap.nano and not findUnfinishedBlueprint(ctx, ctx.unitDefMap.nano) then
+                        local nanoCnt = #getCompletedNanos(ctx)
+                        if nanoCnt < 4 then
+                          didBaseTask = placeCompactNano(ctx, uID, {})
+                        end
+                      elseif f1 and eRatio > 0.70 and (eInc or 0) > (ePull or 0) + 35 and ctx.unitDefMap.converter then
+                        didBaseTask = buildNearHome(ctx, ctx.unitDefMap.converter, false, 3, false)
+                      end
+                    end
+                    if not didBaseTask then
+                      local nearBP = nil
+                      if slowBPs[1] and ((slowBPs[1].x - ctx.homeX)^2 + (slowBPs[1].z - ctx.homeZ)^2) <= 520^2 then
+                        nearBP = slowBPs[1].id
+                      end
+                      local tgt = nearBP or facTgt
+                      if tgt then
+                        Spring.GiveOrderToUnit(uID, CMD.GUARD, {tgt}, {})
+                      end
+                    end
+                  end
+                  ctx.idleConFrames[uID] = 0
+                end
+              else
+                ctx.idleConFrames[uID] = 0
+              end
+            end
+          end
+
+          local invX, invZ = findClosestEnemyNearHome(ctx, 800)
+          if invX and invZ then
+            for _, uID in ipairs(getCombatUnits(ctx)) do
+              local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+              if def and not def.canFly then
+                local ux, _, uz = Spring.GetUnitPosition(uID)
+                if ux and ((ux - ctx.homeX)^2 + (uz - ctx.homeZ)^2) <= 1650^2 then
+                  ctx.unitRole = ctx.unitRole or {}
+                  ctx.unitRole[uID] = {role = "defend", untilFrame = frame + 300}
+                  Spring.GiveOrderToUnit(uID, CMD.FIGHT, {invX, Spring.GetGroundHeight(invX, invZ), invZ}, {})
+                end
+              end
+            end
+          end
+
           orderRezAndReclaim(ctx, true)
           patrolEnemyExpansions(ctx)
         end

@@ -64,6 +64,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.proc, self.log_file, self.seq = None, None, 0
         self.prev_m_inc, self.prev_e_inc, self.prev_bp = 0.0, 0.0, 0.0
         self.prev_army_metal, self.prev_bldg_metal, self.prev_enemy_metal = 0.0, 0.0, 0.0
+        self.prev_en_m_inc, self.prev_en_e_inc = None, None
         self.com_alive = True
         self.got_first_lab = False
         self.got_first_t2_lab = False
@@ -410,6 +411,21 @@ class BeyondAllReasonEnv(gym.Env):
             reward += 0.015 * enemy_loss
         self.prev_enemy_metal = e["enemy_metal"]
 
+        en_m_inc = float(e.get("en_m_inc", 0.0))
+        en_e_inc = float(e.get("en_e_inc", 0.0))
+        if self.prev_en_m_inc is not None and en_m_inc > 0:
+            en_m_drop = self.prev_en_m_inc - en_m_inc
+            if en_m_drop > 0.2:
+                reward += 2.0 * en_m_drop
+        if self.prev_en_e_inc is not None and en_e_inc > 0:
+            en_e_drop = self.prev_en_e_inc - en_e_inc
+            if en_e_drop > 5.0:
+                reward += 0.04 * en_e_drop
+        if en_m_inc > 0:
+            self.prev_en_m_inc = en_m_inc
+        if en_e_inc > 0:
+            self.prev_en_e_inc = en_e_inc
+
         if self.com_alive and e["com_hp"] <= 0.0 and frame > 60:
             self.com_alive = False
             reward -= 12.0
@@ -461,6 +477,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.seq = 0
         self.prev_m_inc, self.prev_e_inc, self.prev_bp = 0.0, 0.0, 0.0
         self.prev_army_metal, self.prev_bldg_metal, self.prev_enemy_metal = 0.0, 0.0, 0.0
+        self.prev_en_m_inc, self.prev_en_e_inc = None, None
         self.com_alive = True
         self.got_first_lab = False
         self.queued_t2_lab = False

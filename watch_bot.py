@@ -18,7 +18,7 @@ ACTION_NAMES = {
     7: "Queue Pawn / Welder",
     8: "Queue Rocketeer / Hound",
     9: "Queue Centurion / Sniper",
-    10: "Defend Line / Intercept",
+    10: "Build Radar Tower",
     **{10 + c: f"Attack Grid Cell {c:02d} (R{(c-1)//4}C{(c-1)%4})" for c in range(1, 17)},
     27: "Retreat Wounded Army",
     28: "Retreat Wounded Com",
