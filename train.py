@@ -73,7 +73,9 @@ class KLAnchoredMaskablePPO(MaskablePPO):
         for epoch in range(self.n_epochs):
             approx_kl_divs = []
             for rollout_data in self.rollout_buffer.get(self.batch_size):
-                actions = rollout_data.actions.long().flatten()
+                actions = rollout_data.actions.long()
+                if actions.ndim > 1 and actions.shape[-1] == 1:
+                    actions = actions.flatten()
                 values, log_prob, entropy = self.policy.evaluate_actions(
                     rollout_data.observations, actions, action_masks=rollout_data.action_masks
                 )
@@ -90,14 +92,16 @@ class KLAnchoredMaskablePPO(MaskablePPO):
 
                 # KL-divergence anchor to frozen pre-trained BC policy
                 if self.ref_policy is not None and current_beta > 0.0:
+                    anc_masks = rollout_data.action_masks[:, :39] if rollout_data.action_masks is not None else None
                     with torch.no_grad():
                         ref_dist = self.ref_policy.get_distribution(
-                            rollout_data.observations, action_masks=rollout_data.action_masks
+                            rollout_data.observations, action_masks=anc_masks
                         ).distribution
                     cur_dist = self.policy.get_distribution(
                         rollout_data.observations, action_masks=rollout_data.action_masks
                     ).distribution
-                    kl_to_ref = kl_divergence(cur_dist, ref_dist).mean()
+                    cur_primary = cur_dist.distribution[0] if isinstance(cur_dist.distribution, (list, tuple)) else cur_dist
+                    kl_to_ref = kl_divergence(cur_primary, ref_dist).mean()
                     policy_loss = policy_loss + current_beta * kl_to_ref
                     kl_anchor_losses.append(kl_to_ref.item())
 
@@ -282,16 +286,8 @@ if __name__ == "__main__":
 
     env = SubprocVecEnv([make_env(i) for i in range(NUM_ENVS)])
 
-    if os.path.exists(latest_zip):
-        print(f"Resuming v6 multi-worker training from {latest_zip}...")
-        model = KLAnchoredMaskablePPO.load(latest_zip, env=env, device="cpu")
-        model.ent_coef = 0.015
-        model.ref_policy = None
-        if os.path.exists(ANCHOR_ZIP):
-            model.load_anchor(ANCHOR_ZIP)
-    else:
-        print("Initializing fresh v6 KLAnchoredMaskablePPO network (111-obs / 39-act)...")
-        model = KLAnchoredMaskablePPO(
+    def create_multidiscrete_model():
+        return KLAnchoredMaskablePPO(
             policy="MlpPolicy",
             env=env,
             anchor_path=ANCHOR_ZIP,
@@ -304,12 +300,42 @@ if __name__ == "__main__":
             n_epochs=10,
             gamma=0.996,
             gae_lambda=0.95,
-            ent_coef=0.012,
+            ent_coef=0.015,
             policy_kwargs=dict(net_arch=dict(pi=list((256, 256)), vf=list((256, 256)))),
             tensorboard_log=LOGS_DIR,
             device="cpu",
             verbose=1,
         )
+
+    if os.path.exists(latest_zip):
+        probe = MaskablePPO.load(latest_zip, device="cpu")
+        is_multidiscrete = hasattr(probe.action_space, "nvec") and list(probe.action_space.nvec) == [39, 5]
+        if is_multidiscrete:
+            print(f"Resuming v6 MultiDiscrete([39, 5]) training from {latest_zip}...")
+            model = KLAnchoredMaskablePPO.load(latest_zip, env=env, device="cpu")
+            model.ent_coef = 0.015
+            model.ref_policy = None
+            if os.path.exists(ANCHOR_ZIP):
+                model.load_anchor(ANCHOR_ZIP)
+        else:
+            print(f"Warm-starting MultiDiscrete([39, 5]) policy from {latest_zip} ({probe.num_timesteps:,} steps)...")
+            model = create_multidiscrete_model()
+            old_sd = probe.policy.state_dict()
+            new_sd = model.policy.state_dict()
+            with torch.no_grad():
+                for k, v in old_sd.items():
+                    if k in new_sd:
+                        if new_sd[k].shape == v.shape:
+                            new_sd[k].copy_(v)
+                        elif k.startswith("action_net.") and new_sd[k].shape[0] == 44 and v.shape[0] == 39:
+                            new_sd[k][:39].copy_(v)
+                            new_sd[k][39:].normal_(0.0, 0.01)
+            model.policy.load_state_dict(new_sd)
+            model.num_timesteps = int(probe.num_timesteps)
+            model._num_timesteps_at_start = int(probe.num_timesteps)
+    else:
+        print("Initializing fresh v6 KLAnchoredMaskablePPO network (111-obs / MultiDiscrete([39, 5]))...")
+        model = create_multidiscrete_model()
 
     callbacks = CallbackList([
         LiveProgressCallback(),

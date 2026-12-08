@@ -78,10 +78,14 @@ try:
     opp_name = os.path.basename(env.opp_model_path) if env.is_self_play and env.opp_model_path else "BARb"
     print(f"Match started -> Opponent: {opp_name}")
     done = False
+    TIER_LABELS = {0: "2u", 1: "4u", 2: "8u", 3: "50%", 4: "ALL"}
     while not done:
         action, _ = model.predict(obs, action_masks=env.action_masks(), deterministic=False)
-        act_id = int(action)
-        obs, reward, terminated, truncated, info = env.step(act_id)
+        if hasattr(action, "__len__"):
+            act_id, tier_id = int(action[0]), int(action[1])
+        else:
+            act_id, tier_id = int(action), 2
+        obs, reward, terminated, truncated, info = env.step(action)
         total_reward += reward
         last_frame = info.get("frame", last_frame)
         action_counts[act_id] += 1
@@ -98,7 +102,10 @@ try:
             milestones[ACTION_NAMES[act_id]] = ts
 
         if act_id != 0:
-            line = f"[{ts}] {ACTION_NAMES.get(act_id, act_id):<26} | Rew: {reward:+.3f} | Total: {total_reward:+.2f}"
+            label = ACTION_NAMES.get(act_id, str(act_id))
+            if 11 <= act_id <= 26:
+                label = f"{label} [{TIER_LABELS.get(tier_id, '8u')}]"
+            line = f"[{ts}] {label:<31} | Rew: {reward:+.3f} | Total: {total_reward:+.2f}"
             print(line)
             log_lines.append(line)
 except KeyboardInterrupt:

@@ -1017,7 +1017,7 @@ if gadgetHandler:IsSyncedCode() then
     return nearX, nearZ
   end
 
-  local function orderGridAttack(ctx, normCellIdx)
+  local function orderGridAttack(ctx, normCellIdx, sizeTier)
     if not terrainScanned then scanTerrainGrid(ctx.unitDefMap.raider) end
     local wIdx = getWorldCellIdx(ctx, normCellIdx)
     local cell = terrainGrid[wIdx]
@@ -1034,6 +1034,13 @@ if gadgetHandler:IsSyncedCode() then
       if labX and labZ then tx, tz = labX, labZ end
     end
 
+    local tier = tonumber(sizeTier) or 2
+    local targetCount = (tier == 0 and 2)
+      or (tier == 1 and 4)
+      or (tier == 2 and 8)
+      or (tier == 3 and math.max(4, math.ceil(#allArmy * 0.50)))
+      or #allArmy
+
     local candidates = {}
     for _, uID in ipairs(allArmy) do
       local rec = ctx.unitRole[uID]
@@ -1045,7 +1052,7 @@ if gadgetHandler:IsSyncedCode() then
           local dTarget = (ux - tx)^2 + (uz - tz)^2
           local isIdle = (not q or #q == 0)
           local sameCell = (activeRole == ("cell_" .. normCellIdx))
-          if (isIdle or not activeRole or dTarget <= 1500^2) and not sameCell then
+          if (isIdle or not activeRole or tier >= 3 or dTarget <= 1500^2) and not sameCell then
             candidates[#candidates + 1] = {id = uID, d = dTarget, ux = ux, uz = uz}
           end
         end
@@ -1054,8 +1061,10 @@ if gadgetHandler:IsSyncedCode() then
     if #candidates == 0 then return false end
 
     table.sort(candidates, function(a, b) return a.d < b.d end)
+    local roleDur = (normCellIdx == 16 and tier >= 3) and 750 or 300
     local squad, reachByMove = {}, {}
     for _, c in ipairs(candidates) do
+      if #squad >= targetCount then break end
       local cDef = UnitDefs[Spring.GetUnitDefID(c.id) or -1]
       local isFlyer = cDef and cDef.canFly
       local mID = (not isFlyer) and cDef and cDef.moveDef and cDef.moveDef.id or "fly"
@@ -1066,7 +1075,7 @@ if gadgetHandler:IsSyncedCode() then
       end
       if okReach then
         squad[#squad + 1] = c.id
-        ctx.unitRole[c.id] = {role = "cell_" .. normCellIdx, untilFrame = nowFrame + 300}
+        ctx.unitRole[c.id] = {role = "cell_" .. normCellIdx, untilFrame = nowFrame + roleDur}
       end
     end
     if #squad == 0 then return false end
@@ -1087,11 +1096,11 @@ if gadgetHandler:IsSyncedCode() then
     local dist = math.max(math.sqrt(dx * dx + dz * dz), 1)
     local fx, fz = dx / dist, dz / dist
     local px, pz = -fz, fx
-    local maxArc = math.min(mapX, mapZ) * 0.16
-    local arcWidth = math.min(maxArc, 90 + #squad * 18)
+    local maxArc = math.min(mapX, mapZ) * 0.22
+    local arcWidth = math.min(maxArc, 140 + #squad * 26)
 
     local cellTargets = {}
-    for _, eID in ipairs(Spring.GetUnitsInCylinder(tx, tz, 820)) do
+    for _, eID in ipairs(Spring.GetUnitsInCylinder(tx, tz, 1150)) do
       local eTeam = Spring.GetUnitTeam(eID)
       if eTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, eTeam) then
         local los = Spring.GetUnitLosState(eID, ctx.id)
@@ -1522,8 +1531,9 @@ if gadgetHandler:IsSyncedCode() then
   end
 
 
-  local function executeAction(ctx, act)
+  local function executeAction(ctx, act, sizeTier)
     act = tonumber(act) or 0
+    sizeTier = tonumber(sizeTier) or 2
     local nowFrame = Spring.GetGameFrame()
     local uMap = ctx.unitDefMap
     if act == 0 then return true
@@ -1644,7 +1654,7 @@ if gadgetHandler:IsSyncedCode() then
       end
       return false
     elseif act >= 11 and act <= 26 then
-      if orderGridAttack(ctx, act - 10) then ctx.lastCombatAct, ctx.lastCombatFrame = act, nowFrame return true end
+      if orderGridAttack(ctx, act - 10, sizeTier) then ctx.lastCombatAct, ctx.lastCombatFrame = act, nowFrame return true end
       return false
     elseif act == 27 then
       local hy = Spring.GetGroundHeight(ctx.homeX, ctx.homeZ)
@@ -2197,14 +2207,41 @@ if gadgetHandler:IsSyncedCode() then
         totalW = totalW + w
       end
     end
-    if totalW <= 0.0 then return 0 end
+    if totalW <= 0.0 then return 0, 2 end
+    local chosenAct = 0
     local r = math.random() * totalW
     local cum = 0.0
     for i, w in pairs(weights) do
       cum = cum + w
-      if r <= cum then return i - 1 end
+      if r <= cum then chosenAct = i - 1 break end
     end
-    return 0
+    local chosenTier = 2
+    if #W.w3 >= 44 then
+      local tLogits, maxT = {}, -1e18
+      for k = 1, 5 do
+        local rowIdx = 39 + k
+        local sum = W.b3[rowIdx]
+        local row = W.w3[rowIdx]
+        for j = 1, 256 do sum = sum + row[j] * h2[j] end
+        tLogits[k] = sum
+        if sum > maxT then maxT = sum end
+      end
+      local tWeights, totTW = {}, 0.0
+      for k = 1, 5 do
+        local tw = math.exp((tLogits[k] - maxT) / temp)
+        tWeights[k] = tw
+        totTW = totTW + tw
+      end
+      if totTW > 0.0 then
+        local tr = math.random() * totTW
+        local tcum = 0.0
+        for k = 1, 5 do
+          tcum = tcum + tWeights[k]
+          if tr <= tcum then chosenTier = k - 1 break end
+        end
+      end
+    end
+    return chosenAct, chosenTier
   end
 
   function gadget:GameFrame(frame)
@@ -2763,11 +2800,11 @@ if gadgetHandler:IsSyncedCode() then
       if ctx and ctx.active then
         ctx.apmTokens = math.min(MAX_TOKENS, ctx.apmTokens + 1.0)
         if ctx.isLuaAI then
-          local okPred, actNum = pcall(predictVanguardAction, ctx, frame)
+          local okPred, actNum, sizeTier = pcall(predictVanguardAction, ctx, frame)
           local ok, didWork = false, false
           if okPred and actNum and actNum > 0 and ctx.apmTokens >= 1.0 then
             ctx.apmTokens = ctx.apmTokens - 1.0
-            ok, didWork = pcall(executeAction, ctx, actNum)
+            ok, didWork = pcall(executeAction, ctx, actNum, sizeTier)
           end
           if frame % 60 == 0 then
             local mStr = table.concat(computeActionMask(ctx), "")
@@ -2795,14 +2832,21 @@ if gadgetHandler:IsSyncedCode() then
       end
       return
     end
-    local teamStr, actStr = msg:match("^RL_ACT:(%d+):(%d+)$")
-    if not actStr then actStr = msg:match("^RL_ACT:(%d+)$") teamStr = "0" end
+    local teamStr, actStr, tierStr = msg:match("^RL_ACT:(%d+):(%d+):(%d+)$")
+    if not actStr then
+      teamStr, actStr = msg:match("^RL_ACT:(%d+):(%d+)$")
+      tierStr = "2"
+    end
+    if not actStr then
+      actStr = msg:match("^RL_ACT:(%d+)$")
+      teamStr, tierStr = "0", "2"
+    end
     if actStr then
-      local tID, actNum = tonumber(teamStr) or 0, tonumber(actStr) or 0
+      local tID, actNum, sizeTier = tonumber(teamStr) or 0, tonumber(actStr) or 0, tonumber(tierStr) or 2
       local ctx = teams[tID]
       if ctx and ctx.active and actNum > 0 and ctx.apmTokens >= 1.0 then
         ctx.apmTokens = ctx.apmTokens - 1.0
-        local ok, didWork = pcall(executeAction, ctx, actNum)
+        local ok, didWork = pcall(executeAction, ctx, actNum, sizeTier)
         if not ok or not didWork then ctx.wastedAct = 1 end
       end
     end
@@ -2851,22 +2895,25 @@ else
     if frame % 3 ~= 0 then return end
     local rawAct0 = VFS.LoadFile("LuaUI/Config/rl_action.txt", VFS.RAW)
     if rawAct0 then
-      local seq, cmd = rawAct0:match("^(%d+):([^\r\n]+)")
+      local seq, cmd, tier = rawAct0:match("^(%d+):(%d+):(%d+)")
+      if not cmd then seq, cmd = rawAct0:match("^(%d+):(%d+)") tier = "2" end
       seq = tonumber(seq)
       if seq and seq > lastActionSeq0 then
         lastActionSeq0 = seq
-        if (tonumber(cmd) or 0) > 0 then Spring.SendLuaRulesMsg("RL_ACT:0:" .. tonumber(cmd)) end
+        if (tonumber(cmd) or 0) > 0 then Spring.SendLuaRulesMsg("RL_ACT:0:" .. tonumber(cmd) .. ":" .. (tonumber(tier) or 2)) end
       end
     end
     local rawAct1 = VFS.LoadFile("LuaUI/Config/rl_action_1.txt", VFS.RAW)
     if rawAct1 then
-      local seq, cmd = rawAct1:match("^(%d+):([^\r\n]+)")
+      local seq, cmd, tier = rawAct1:match("^(%d+):(%d+):(%d+)")
+      if not cmd then seq, cmd = rawAct1:match("^(%d+):(%d+)") tier = "2" end
       seq = tonumber(seq)
       if seq and seq > lastActionSeq1 then
         lastActionSeq1 = seq
-        if (tonumber(cmd) or 0) > 0 then Spring.SendLuaRulesMsg("RL_ACT:1:" .. tonumber(cmd)) end
+        if (tonumber(cmd) or 0) > 0 then Spring.SendLuaRulesMsg("RL_ACT:1:" .. tonumber(cmd) .. ":" .. (tonumber(tier) or 2)) end
       end
     end
+
 
 
   end

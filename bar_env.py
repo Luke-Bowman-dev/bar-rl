@@ -11,6 +11,8 @@ POOL_DIR = r"C:\ml_projects\bar-rl\models\pool"
 
 OBS_SIZE = 111
 ACTION_SIZE = 39
+SQUAD_TIERS = 5
+TOTAL_MASK_SIZE = ACTION_SIZE + SQUAD_TIERS
 SHARED_DIRS = ["engine", "packages", "pool", "maps", "rapid", "pkgs", "games"]
 
 PREFERRED_1V1_MAPS = [
@@ -43,7 +45,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.self_play_ratio = self_play_ratio
         self.side = side
         self.difficulty = difficulty
-        self.action_space = spaces.Discrete(ACTION_SIZE)
+        self.action_space = spaces.MultiDiscrete([ACTION_SIZE, SQUAD_TIERS])
         self.observation_space = spaces.Box(-5.0, 5.0, shape=(OBS_SIZE,), dtype=np.float32)
 
         self.write_dir = os.path.join(WORKERS_ROOT, f"worker_{env_id}")
@@ -52,7 +54,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.act1_path = os.path.join(self.write_dir, "LuaUI", "Config", "rl_action_1.txt")
         self.opp_model = None
         self.opp_model_path = None
-        self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
+        self.last_mask = np.ones(TOTAL_MASK_SIZE, dtype=bool)
         self.script_path = os.path.join(self.write_dir, "_script.txt")
         self.available_maps = list(PREFERRED_1V1_MAPS)
         self._setup_worker_dir()
@@ -253,10 +255,15 @@ class BeyondAllReasonEnv(gym.Env):
                 try:
                     state1 = json.loads(line[idx1 + 11:].strip())
                     obs1 = self._encode_obs(state1)
-                    mask1 = self._extract_mask(state1)
+                    is_opp_md = isinstance(self.opp_model.action_space, spaces.MultiDiscrete)
+                    mask1 = self._extract_mask(state1) if is_opp_md else self._extract_mask(state1)[:ACTION_SIZE]
                     act1, _ = self.opp_model.predict(obs1, action_masks=mask1, deterministic=False)
+                    if is_opp_md:
+                        a1_id, a1_tier = int(act1[0]), int(act1[1])
+                    else:
+                        a1_id, a1_tier = int(act1), 2
                     with open(self.act1_path, "w", encoding="utf-8") as f1:
-                        f1.write(f"{self.seq + 1}:{int(act1)}\n")
+                        f1.write(f"{self.seq + 1}:{a1_id}:{a1_tier}\n")
                 except Exception:
                     pass
                 continue
@@ -275,15 +282,17 @@ class BeyondAllReasonEnv(gym.Env):
         return self.last_mask
 
     def _extract_mask(self, state):
+        full = np.ones(TOTAL_MASK_SIZE, dtype=bool)
         if not state or "action_mask" not in state:
-            return np.ones(ACTION_SIZE, dtype=bool)
+            return full
         raw = state["action_mask"]
         if len(raw) != ACTION_SIZE:
-            return np.ones(ACTION_SIZE, dtype=bool)
+            return full
         m = np.array([bool(x) for x in raw], dtype=bool)
         if not m.any():
             m[:] = True
-        return m
+        full[:ACTION_SIZE] = m
+        return full
 
     def _encode_obs(self, state):
         if state is None:
@@ -458,8 +467,9 @@ class BeyondAllReasonEnv(gym.Env):
         if e.get("wasted_act", 0) == 1:
             reward -= 0.015
 
-        if action is not None and 11 <= int(action) <= 26:
-            cell_idx = int(action) - 11
+        act_id = int(action[0]) if isinstance(action, (list, tuple, np.ndarray)) else (int(action) if action is not None else None)
+        if act_id is not None and 11 <= act_id <= 26:
+            cell_idx = act_id - 11
             grid = state.get("grid", ())
             if cell_idx < len(grid) and float(grid[cell_idx].get("enemy", 0.0)) > 0.0:
                 reward += 0.04
@@ -517,7 +527,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.got_first_t2_lab = False
         self.idle_con_streak = 0
         self.last_effective_win = False
-        self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
+        self.last_mask = np.ones(TOTAL_MASK_SIZE, dtype=bool)
         self._launch_engine()
         st = self._read_next_state(timeout=120.0)
         self.last_mask = self._extract_mask(st)
@@ -525,11 +535,15 @@ class BeyondAllReasonEnv(gym.Env):
 
     def step(self, action):
         self.seq += 1
+        if isinstance(action, (list, tuple, np.ndarray)):
+            act_id, tier_id = int(action[0]), int(action[1])
+        else:
+            act_id, tier_id = int(action), 2
         with open(self.act_path, "w", encoding="utf-8") as f:
-            f.write(f"{self.seq}:{int(action)}\n")
+            f.write(f"{self.seq}:{act_id}:{tier_id}\n")
         state = self._read_next_state(timeout=60.0)
         if state is None:
-            self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
+            self.last_mask = np.ones(TOTAL_MASK_SIZE, dtype=bool)
             self.last_effective_win = False
             return np.zeros(OBS_SIZE, dtype=np.float32), -2.0, True, False, {"effective_win": False}
         self.last_mask = self._extract_mask(state)
