@@ -129,6 +129,13 @@ if gadgetHandler:IsSyncedCode() then
     local bDef = UnitDefs[buildDefID or -1]
     if not bDef then return true end
     local hx, hz = ((bDef.xsize or 4) * 4) + pad, ((bDef.zsize or 4) * 4) + pad
+    if buildDefID ~= ctx.unitDefMap.mex and buildDefID ~= ctx.unitDefMap.t2_mex then
+      if #metalSpots == 0 then scanMetalSpots() end
+      local minMexClearSq = (math.max(hx, hz) + 64)^2
+      for _, s in ipairs(metalSpots) do
+        if (px - s.x)^2 + (pz - s.z)^2 < minMexClearSq then return false end
+      end
+    end
     for _, uID in ipairs(Spring.GetUnitsInCylinder(px, pz, math.max(hx, hz) + 128, ctx.id)) do
       local uDef = UnitDefs[Spring.GetUnitDefID(uID) or -1]
       if uDef and uDef.isBuilding then
@@ -403,18 +410,19 @@ if gadgetHandler:IsSyncedCode() then
     end
     if rezCnt >= 1 then mask[8] = 1 end -- Act 7: Rez / Reclaim
 
-    local f1Open = f1 and (getFactoryQueueLen(f1) < 3)
+    local f1Open = f1 and (getFactoryQueueLen(f1) < 5)
     if f1Open then
       if uMap.raider then mask[9] = 1 end -- Act 8: Queue Raiders
       if mInc >= 12.0 and (uMap.assault or uMap.skirm) then mask[10] = 1 end -- Act 9: Queue Mainline T1
     end
+    local queuedCons = (f1 and uMap.con1 and getFactoryQueueLen(f1, uMap.con1) or 0) + (f2 and uMap.con2 and getFactoryQueueLen(f2, uMap.con2) or 0)
     local f2Idle = f2 and (not Spring.GetUnitIsBuilding(f2)) and (getFactoryQueueLen(f2) == 0)
-    if (f2Idle and uMap.con2 and ctx.t2BundlesQueued < 1 and t2Cons == 0) or (f1Open and uMap.con1 and (t1Cons + t2Cons) < 4) then
+    if (f2Idle and uMap.con2 and ctx.t2BundlesQueued < 1 and (t2Cons + queuedCons) == 0) or (f1Open and uMap.con1 and (t1Cons + t2Cons + queuedCons) < 4) then
       mask[11] = 1 -- Act 10: Queue Constructor / Rez
     end
     local bundlePending = f2 and (ctx.t2BundlesQueued >= 1) and (t2Cons == 0) and (Spring.GetUnitIsBuilding(f2) ~= nil or getFactoryQueueLen(f2) > 0)
-    if f2 and not bundlePending and getFactoryQueueLen(f2) < 3 then mask[12] = 1 end -- Act 11: Queue T2 Combat
-    if fAir and getFactoryQueueLen(fAir) < 3 then mask[13] = 1 end -- Act 12: Queue Aircraft
+    if f2 and not bundlePending and getFactoryQueueLen(f2) < 5 then mask[12] = 1 end -- Act 11: Queue T2 Combat
+    if fAir and getFactoryQueueLen(fAir) < 5 then mask[13] = 1 end -- Act 12: Queue Aircraft
 
     local raiders, mainArmy = 0, 0
     for _, uID in ipairs(getCombatUnits(ctx)) do
@@ -943,7 +951,69 @@ if gadgetHandler:IsSyncedCode() then
               end
             end
           end
+          local CMD_PRIORITY = 34571
+          local mCur, mStor, mPull, mInc = Spring.GetTeamResources(tID, "metal")
           local eCur, eStor, ePull, eInc = Spring.GetTeamResources(tID, "energy")
+          local mRatio, eRatio = mCur / math.max(mStor, 1), eCur / math.max(eStor, 1)
+          local mStall = (mRatio < 0.15 and mInc < mPull)
+
+          ctx.bpStartFrame = ctx.bpStartFrame or {}
+          local slowBPs, hasUnfinishedMex = {}, false
+          for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+            local _, _, _, _, prog = Spring.GetUnitHealth(uID)
+            local dID = Spring.GetUnitDefID(uID)
+            local bDef = UnitDefs[dID or -1]
+            if prog and prog < 1.0 and bDef and bDef.isBuilding then
+              if dID == ctx.unitDefMap.mex then hasUnfinishedMex = true end
+              ctx.bpStartFrame[uID] = ctx.bpStartFrame[uID] or frame
+              local age = frame - ctx.bpStartFrame[uID]
+              local isMajor = (dID == ctx.unitDefMap.lab1 or dID == ctx.unitDefMap.lab2 or dID == ctx.unitDefMap.fusion or dID == ctx.unitDefMap.nano)
+              if isMajor or age >= 300 then
+                local tx, _, tz = Spring.GetUnitPosition(uID)
+                if tx then slowBPs[#slowBPs + 1] = {id = uID, x = tx, z = tz, major = isMajor, pri = isMajor and 1 or 2} end
+              end
+            else
+              ctx.bpStartFrame[uID] = nil
+            end
+          end
+          table.sort(slowBPs, function(a, b) return a.pri < b.pri end)
+
+          for _, uID in ipairs(Spring.GetTeamUnits(tID)) do
+            local def = UnitDefs[Spring.GetUnitDefID(uID) or -1]
+            if def and (def.buildSpeed or 0) > 0 then
+              local buildTarget = Spring.GetUnitIsBuilding(uID)
+              local targetDef = buildTarget and Spring.GetUnitDefID(buildTarget)
+              local q = Spring.GetUnitCommands(uID, 1)
+              local fCmd = q and q[1] and q[1].id
+              local doingMex = (targetDef == ctx.unitDefMap.mex) or (fCmd == -ctx.unitDefMap.mex)
+              local desiredPri = (mStall and hasUnfinishedMex) and (doingMex and 2 or 0) or 1
+              Spring.GiveOrderToUnit(uID, CMD_PRIORITY, {desiredPri}, {})
+            end
+          end
+
+          for _, bID in ipairs(Spring.GetTeamUnits(tID)) do
+            local def = UnitDefs[Spring.GetUnitDefID(bID) or -1]
+            if def and def.isBuilder and not def.isFactory and not def.isBuilding and def.canMove and not def.canResurrect and not Spring.GetUnitIsBuilding(bID) then
+              local isCom = def.customParams and def.customParams.iscommander
+              local ux, _, uz = Spring.GetUnitPosition(bID)
+              local q = Spring.GetUnitCommands(bID, 1)
+              local fCmd = q and q[1] and q[1].id
+              local fPar = q and q[1] and q[1].params and q[1].params[1]
+              local headingToMex = (fCmd == -ctx.unitDefMap.mex)
+              local bestBP, bestD = nil, 650^2
+              for _, bp in ipairs(slowBPs) do
+                local outOfComLeash = isCom and (((bp.x - ctx.homeX)^2 + (bp.z - ctx.homeZ)^2) > 520^2)
+                if (bp.major or not headingToMex) and not outOfComLeash then
+                  local d = (ux - bp.x)^2 + (uz - bp.z)^2
+                  if d < bestD then bestD, bestBP = d, bp end
+                end
+              end
+              if bestBP and not (fCmd == CMD.REPAIR and fPar == bestBP.id) then
+                Spring.GiveOrderToUnit(bID, CMD.REPAIR, {bestBP.id}, {"alt"})
+              end
+            end
+          end
+
           if (eCur / math.max(eStor, 1)) < 0.22 or (eCur < 100 and eInc < ePull) then
             local alreadyBuildingE = false
             for _, bID in ipairs(Spring.GetTeamUnits(tID)) do

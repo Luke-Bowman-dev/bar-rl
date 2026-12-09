@@ -1,52 +1,126 @@
-[00:02] Expand Mex                | Rew: +0.00 | Total: +0.0
-[00:05] Build Energy              | Rew: +1.60 | Total: +1.6
-[00:07] Build Energy              | Rew: +0.00 | Total: +1.6
-[00:15] Build Energy              | Rew: +1.84 | Total: +3.4
-[00:17] Build / Upgrade Lab       | Rew: -0.02 | Total: +3.4
-[00:22] Build Energy              | Rew: +0.00 | Total: +3.4
-[00:25] Expand Mex                | Rew: +0.00 | Total: +3.4
-[00:35] Expand Mex                | Rew: +0.00 | Total: +3.4
-[00:45] Expand Mex                | Rew: +0.00 | Total: +3.4
-[00:47] Build / Upgrade Lab       | Rew: -0.02 | Total: +3.4
-[00:50] Expand Mex                | Rew: -0.02 | Total: +3.3
-[00:55] Expand Mex                | Rew: +1.84 | Total: +5.2
-[00:57] Queue Constructor         | Rew: -0.02 | Total: +5.2
-[01:00] Build Energy              | Rew: +0.00 | Total: +5.2
-[01:02] Expand Mex                | Rew: +0.00 | Total: +5.2
-[01:05] Build Energy              | Rew: -0.02 | Total: +5.1
-[01:10] Queue Constructor         | Rew: +0.00 | Total: +5.1
-[01:12] Queue Constructor         | Rew: +0.00 | Total: +5.1
-[01:15] Expand Mex                | Rew: +0.00 | Total: +5.1
-[01:17] Expand Mex                | Rew: +0.00 | Total: +5.1
-[01:20] Expand Mex                | Rew: +0.00 | Total: +5.1
-[01:25] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[01:27] Build Energy              | Rew: -0.02 | Total: +5.1
-[01:30] Build Energy              | Rew: +0.00 | Total: +5.1
-[01:32] Queue Constructor         | Rew: +0.00 | Total: +5.1
-[01:35] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[01:37] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[01:40] Queue Constructor         | Rew: +0.00 | Total: +5.1
-[01:42] Queue Constructor         | Rew: +0.00 | Total: +5.1
-[01:45] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[01:47] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[01:52] Expand Mex                | Rew: +0.00 | Total: +5.1
-[01:55] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[02:00] Expand Mex                | Rew: +0.00 | Total: +5.1
-[02:02] Expand Mex                | Rew: +0.00 | Total: +5.1
-[02:05] Build Energy              | Rew: +0.00 | Total: +5.1
-[02:07] Expand Mex                | Rew: +0.00 | Total: +5.1
-[02:10] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[02:12] Expand Mex                | Rew: +0.00 | Total: +5.1
-[02:15] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[02:17] Build Energy              | Rew: +0.00 | Total: +5.1
-[02:20] Expand Mex                | Rew: +0.00 | Total: +5.1
-[02:22] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[02:25] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[02:27] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.1
-[02:30] Build Nano / Converter    | Rew: +0.00 | Total: +5.1
-[02:32] Queue Raiders             | Rew: -0.02 | Total: +5.1
-[02:35] Build Energy              | Rew: +0.00 | Total: +5.1
-[02:40] Build Nano / Converter    | Rew: +0.00 | Total: +5.1
-[02:42] Expand Mex                | Rew: +0.00 | Total: +5.1
-[02:45] Expand Mex                | Rew: +0.00 | Total: +5.1
-Total Reward: +3.05
+[00:07] Expand Mex                | Rew: +0.00 | Total: +1.6
+[00:10] Build Energy              | Rew: +0.00 | Total: +1.6
+[00:12] Expand Mex                | Rew: +0.00 | Total: +1.6
+[00:15] Build Energy              | Rew: -0.02 | Total: +1.6
+[00:17] Build Energy              | Rew: +0.90 | Total: +2.5
+[00:20] Build Energy              | Rew: +0.92 | Total: +3.4
+[00:22] Build / Upgrade Lab       | Rew: -0.02 | Total: +3.4
+[00:25] Build / Upgrade Lab       | Rew: -0.02 | Total: +3.4
+[00:27] Build Energy              | Rew: -0.02 | Total: +3.3
+[00:30] Expand Mex                | Rew: +0.00 | Total: +3.3
+[00:40] Expand Mex                | Rew: +0.00 | Total: +3.3
+[00:50] Expand Mex                | Rew: +0.00 | Total: +3.3
+[00:52] Expand Mex                | Rew: -0.02 | Total: +3.3
+[00:55] Expand Mex                | Rew: -0.02 | Total: +3.3
+[00:57] Build / Upgrade Lab       | Rew: +0.90 | Total: +4.2
+[01:00] Expand Mex                | Rew: +0.92 | Total: +5.1
+[01:02] Expand Mex                | Rew: -0.02 | Total: +5.1
+[01:07] Build Energy              | Rew: +0.00 | Total: +5.1
+[01:10] Queue Raiders             | Rew: +0.00 | Total: +5.1
+[01:12] Queue Raiders             | Rew: +0.00 | Total: +5.1
+[01:17] Queue Raiders             | Rew: +0.00 | Total: +5.1
+[01:20] Queue Constructor         | Rew: +0.17 | Total: +5.2
+[01:22] Expand Mex                | Rew: +0.00 | Total: +5.2
+[01:25] Defend & Retreat Wounded  | Rew: -0.02 | Total: +5.2
+[01:27] Expand Mex                | Rew: +0.17 | Total: +5.4
+[01:30] Push Right Lane (50%)     | Rew: -0.02 | Total: +5.4
+[01:32] Fortify Mexes & Radar     | Rew: +0.00 | Total: +5.4
+[01:37] Queue Raiders             | Rew: +0.00 | Total: +5.5
+[01:40] Push Center Lane (50%)    | Rew: +0.00 | Total: +5.5
+[01:42] Push Center Lane (50%)    | Rew: +0.00 | Total: +5.5
+[01:45] Expand Mex                | Rew: -0.02 | Total: +5.5
+[01:47] Push Center Lane (50%)    | Rew: +0.00 | Total: +5.5
+[01:50] Build Energy              | Rew: +0.00 | Total: +5.5
+[01:52] Push Center Lane (50%)    | Rew: +0.00 | Total: +5.5
+[01:55] Push Center Lane (50%)    | Rew: -0.02 | Total: +5.5
+[01:57] Push Center Lane (50%)    | Rew: +0.17 | Total: +5.7
+[02:00] Expand Mex                | Rew: +0.00 | Total: +5.7
+[02:02] Push Left Lane (50%)      | Rew: +0.00 | Total: +5.7
+[02:05] Build Energy              | Rew: +0.92 | Total: +6.6
+[02:07] Defend & Retreat Wounded  | Rew: +0.00 | Total: +6.6
+[02:10] Push Center Lane (50%)    | Rew: +0.00 | Total: +6.6
+[02:12] Push Center Lane (50%)    | Rew: +0.00 | Total: +6.6
+[02:15] Push Center Lane (50%)    | Rew: +0.00 | Total: +6.6
+[02:17] Build Nano / Converter    | Rew: -0.02 | Total: +6.6
+[02:20] Push Right Lane (50%)     | Rew: +0.00 | Total: +6.6
+[02:22] Push Center Lane (50%)    | Rew: +0.00 | Total: +6.6
+[02:25] Push Center Lane (50%)    | Rew: -0.02 | Total: +6.5
+[02:27] Queue Raiders             | Rew: +0.00 | Total: +6.5
+[02:30] Queue Raiders             | Rew: +0.17 | Total: +6.7
+[02:32] Queue Raiders             | Rew: +0.00 | Total: +6.7
+[02:35] Defend & Retreat Wounded  | Rew: +0.17 | Total: +6.9
+[02:37] Push Center Lane (50%)    | Rew: +0.17 | Total: +7.1
+[02:40] Queue Raiders             | Rew: +0.00 | Total: +7.1
+[02:42] Queue Constructor         | Rew: +0.17 | Total: +7.2
+[02:45] All-In Enemy Base         | Rew: +0.00 | Total: +7.2
+[02:47] Push Center Lane (50%)    | Rew: -0.02 | Total: +7.2
+[02:50] Build Energy              | Rew: +0.00 | Total: +7.2
+[02:52] All-In Enemy Base         | Rew: +0.00 | Total: +7.2
+[02:55] Fortify Mexes & Radar     | Rew: +0.00 | Total: +7.2
+[02:57] All-In Enemy Base         | Rew: +0.00 | Total: +7.2
+[03:00] Defend & Retreat Wounded  | Rew: +0.00 | Total: +7.2
+[03:02] Queue Raiders             | Rew: +0.00 | Total: +7.2
+[03:05] Queue Constructor         | Rew: +0.17 | Total: +7.4
+[03:07] Push Right Lane (50%)     | Rew: +0.00 | Total: +7.4
+[03:10] Push Right Lane (50%)     | Rew: -0.52 | Total: +6.9
+[03:12] Build Energy              | Rew: +0.24 | Total: +7.1
+[03:15] Push Center Lane (50%)    | Rew: +0.00 | Total: +7.1
+[03:17] Push Center Lane (50%)    | Rew: -0.02 | Total: +7.1
+[03:20] Defend & Retreat Wounded  | Rew: -0.02 | Total: +7.1
+[03:22] Push Left Lane (50%)      | Rew: +0.00 | Total: +7.1
+[03:25] Defend & Retreat Wounded  | Rew: +0.00 | Total: +7.1
+[03:27] Push Center Lane (50%)    | Rew: +0.00 | Total: +7.1
+[03:30] Defend & Retreat Wounded  | Rew: +0.00 | Total: +7.1
+[03:32] Push Right Lane (50%)     | Rew: +0.00 | Total: +7.1
+[03:35] Push Right Lane (50%)     | Rew: -0.02 | Total: +7.0
+[03:37] Defend & Retreat Wounded  | Rew: -0.02 | Total: +7.0
+[03:40] Push Right Lane (50%)     | Rew: +0.00 | Total: +7.0
+[03:42] Push Right Lane (50%)     | Rew: +0.00 | Total: +7.0
+[03:45] Push Right Lane (50%)     | Rew: +0.00 | Total: +7.0
+[03:47] Push Right Lane (50%)     | Rew: -0.02 | Total: +7.0
+[03:50] Expand Mex                | Rew: -0.02 | Total: +7.0
+[03:52] Expand Mex                | Rew: +0.00 | Total: +7.0
+[03:55] Push Right Lane (50%)     | Rew: +0.00 | Total: +7.0
+[03:57] Queue Raiders             | Rew: +0.00 | Total: +7.0
+[04:00] Push Right Lane (50%)     | Rew: +0.17 | Total: +7.2
+[04:02] All-In Enemy Base         | Rew: +0.00 | Total: +7.2
+[04:05] Push Center Lane (50%)    | Rew: +0.00 | Total: +7.2
+[04:07] Push Center Lane (50%)    | Rew: -0.02 | Total: +7.1
+[04:10] Queue Raiders             | Rew: +0.15 | Total: +7.3
+[04:12] Push Left Lane (50%)      | Rew: +0.00 | Total: +7.3
+[04:15] Push Left Lane (50%)      | Rew: +0.00 | Total: +7.3
+[04:17] Push Center Lane (50%)    | Rew: -0.19 | Total: +7.1
+[04:20] Push Center Lane (50%)    | Rew: -0.02 | Total: +7.1
+[04:22] Push Center Lane (50%)    | Rew: +0.00 | Total: +7.1
+[04:25] Push Left Lane (50%)      | Rew: -0.19 | Total: +6.9
+[04:27] Push Right Lane (50%)     | Rew: -0.54 | Total: +6.3
+[04:30] Push Left Lane (50%)      | Rew: -0.02 | Total: +6.3
+[04:32] Push Right Lane (50%)     | Rew: +0.00 | Total: +6.3
+[04:35] Push Left Lane (50%)      | Rew: -0.02 | Total: +6.3
+[04:37] Push Left Lane (50%)      | Rew: +1.82 | Total: +8.1
+[04:40] Queue Raiders             | Rew: +0.15 | Total: +8.3
+[04:42] Push Right Lane (50%)     | Rew: +0.00 | Total: +8.3
+[04:45] Push Right Lane (50%)     | Rew: +0.00 | Total: +8.3
+[04:47] Push Right Lane (50%)     | Rew: -0.02 | Total: +8.3
+[04:50] Push Right Lane (50%)     | Rew: -0.02 | Total: +8.2
+[04:52] Push Right Lane (50%)     | Rew: -0.02 | Total: +8.2
+[04:55] Push Center Lane (50%)    | Rew: +0.00 | Total: +8.2
+[04:57] Push Right Lane (50%)     | Rew: -0.02 | Total: +8.2
+[05:00] Push Right Lane (50%)     | Rew: +0.00 | Total: +8.2
+[05:02] Queue Constructor         | Rew: -0.02 | Total: +8.2
+[05:05] Defend & Retreat Wounded  | Rew: +0.00 | Total: +8.2
+[05:07] Defend & Retreat Wounded  | Rew: +0.00 | Total: +8.2
+[05:10] Defend & Retreat Wounded  | Rew: +0.00 | Total: +8.2
+[05:12] Defend & Retreat Wounded  | Rew: +0.00 | Total: +8.2
+[05:15] Fortify Mexes & Radar     | Rew: +0.00 | Total: +8.2
+[05:17] Push Center Lane (50%)    | Rew: +0.00 | Total: +8.2
+[05:20] Queue Raiders             | Rew: +0.17 | Total: +8.3
+[05:22] Push Right Lane (50%)     | Rew: +0.00 | Total: +8.3
+[05:25] Push Center Lane (50%)    | Rew: +0.00 | Total: +8.3
+[05:27] Defend & Retreat Wounded  | Rew: -0.02 | Total: +8.3
+[05:30] Push Center Lane (50%)    | Rew: +0.00 | Total: +8.3
+[05:32] Push Center Lane (50%)    | Rew: -0.02 | Total: +8.3
+[05:35] Queue Raiders             | Rew: +0.00 | Total: +8.3
+[05:37] Fortify Mexes & Radar     | Rew: +0.17 | Total: +8.5
+[05:37] Defend & Retreat Wounded  | Rew: -2.00 | Total: +6.5
+Total Reward: +6.48
