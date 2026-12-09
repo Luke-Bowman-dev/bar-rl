@@ -9,7 +9,7 @@ WORKERS_ROOT = r"C:\ml_projects\bar-rl\workers"
 POOL_DIR = r"C:\ml_projects\bar-rl\models_v7\pool"
 CURRICULUM_PATH = r"C:\ml_projects\bar-rl\models_v7\curriculum.json"
 
-OBS_SIZE = 74
+OBS_SIZE = 77
 ACTION_SIZE = 21
 SHARED_DIRS = ["engine", "packages", "pool", "maps", "rapid", "pkgs", "games"]
 
@@ -61,6 +61,8 @@ class BeyondAllReasonEnv(gym.Env):
     def _setup_worker_dir(self):
         os.makedirs(os.path.join(self.write_dir, "LuaUI", "Config"), exist_ok=True)
         os.makedirs(POOL_DIR, exist_ok=True)
+        with open(self.act_path, "w", encoding="utf-8") as af:
+            af.write("0:0\n")
         for d in SHARED_DIRS:
             src, dst = os.path.join(BAR_DATA, d), os.path.join(self.write_dir, d)
             if os.path.exists(src) and not os.path.exists(dst):
@@ -131,7 +133,7 @@ class BeyondAllReasonEnv(gym.Env):
                 os.remove(self.infolog_path)
             except PermissionError:
                 pass
-        self.proc = subprocess.Popen([self.engine_exe, "--write-dir", self.write_dir, self.script_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = subprocess.Popen([self.engine_exe, "--write-dir", self.write_dir, "--isolation", self.script_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(150):
             if os.path.exists(self.infolog_path) and os.path.getsize(self.infolog_path) > 0:
                 break
@@ -194,8 +196,9 @@ class BeyondAllReasonEnv(gym.Env):
                 min(l["enCon"] / 3.0, 1.0), np.tanh(l["sdef"] / 1000.0), float(l["com"]),
                 float(l["dist"]), float(l["hasRad"]), min(l["myMex"] / 5.0, 1.0),
                 min(l["enMex"] / 5.0, 1.0), np.tanh(l["wreck"] / 800.0), float(l["dmg"]),
+                float(l.get("pass", 1.0)),
             ])
-        lane_arr = np.array(lane_vec if len(lane_vec) == 36 else [0.0] * 36, dtype=np.float32)
+        lane_arr = np.array(lane_vec if len(lane_vec) == 39 else [0.0] * 39, dtype=np.float32)
         mr, er = state.get("my_roles", {}), state.get("en_roles", {})
         role_vec = np.array([
             np.tanh(mr.get("raider", 0) / 1500.0), np.tanh(mr.get("skirm", 0) / 1500.0),

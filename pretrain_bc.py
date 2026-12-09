@@ -10,7 +10,7 @@ from bar_env import OBS_SIZE, ACTION_SIZE
 
 BASE_DIR = r"C:\ml_projects\bar-rl"
 MODELS_DIR = os.path.join(BASE_DIR, "models_v7")
-DATA_PATH = os.path.join(BASE_DIR, "demos_dataset_v7.npz")
+DATA_PATH = os.path.join(BASE_DIR, "demos_dataset.npz")
 
 
 class DummyV7Env(gym.Env):
@@ -26,10 +26,13 @@ class DummyV7Env(gym.Env):
 if __name__ == "__main__":
     os.makedirs(MODELS_DIR, exist_ok=True)
     data = np.load(DATA_PATH)
-    obs, acts = torch.tensor(data["obs"], dtype=torch.float32), torch.tensor(data["acts"], dtype=torch.long)
+    raw_obs = data["obs"].astype(np.float32)
+    if raw_obs.shape[1] == 74:
+        raw_obs = np.concatenate([raw_obs, np.ones((len(raw_obs), 3), dtype=np.float32)], axis=1)
+    obs, acts = torch.tensor(raw_obs, dtype=torch.float32), torch.tensor(data["acts"], dtype=torch.long)
     counts = np.bincount(data["acts"], minlength=ACTION_SIZE).astype(np.float32)
     w = np.where(counts > 0, np.minimum((counts.max() / np.maximum(counts, 1.0)) ** 0.25, 3.0), 0.0)
-    w[0] *= 0.15
+    w[0] *= 0.02
 
     model = MaskablePPO("MlpPolicy", DummyV7Env(), policy_kwargs=dict(net_arch=dict(pi=[128, 128], vf=[128, 128])), device="cpu")
     opt = torch.optim.AdamW(model.policy.parameters(), lr=5e-4, weight_decay=1e-4)
