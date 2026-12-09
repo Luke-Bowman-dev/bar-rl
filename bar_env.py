@@ -468,11 +468,8 @@ class BeyondAllReasonEnv(gym.Env):
             reward -= 0.015
 
         act_id = int(action[0]) if isinstance(action, (list, tuple, np.ndarray)) else (int(action) if action is not None else None)
-        if act_id is not None and 11 <= act_id <= 26:
-            cell_idx = act_id - 11
-            grid = state.get("grid", ())
-            if cell_idx < len(grid) and float(grid[cell_idx].get("enemy", 0.0)) > 0.0:
-                reward += 0.04
+        if act_id == 0 and idle_cons == 0 and float(e.get("apm_ratio", 1.0)) > 0.4:
+            reward += 0.002
 
         if e["m_inc"] >= 5.0 and e["e_inc"] >= 60.0:
             reward += 0.004

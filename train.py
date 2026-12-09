@@ -97,10 +97,10 @@ class KLAnchoredMaskablePPO(MaskablePPO):
                         ref_dist = self.ref_policy.get_distribution(
                             rollout_data.observations, action_masks=anc_masks
                         ).distribution
-                    cur_dist = self.policy.get_distribution(
+                    cur_dist_obj = self.policy.get_distribution(
                         rollout_data.observations, action_masks=rollout_data.action_masks
-                    ).distribution
-                    cur_primary = cur_dist.distribution[0] if isinstance(cur_dist.distribution, (list, tuple)) else cur_dist
+                    )
+                    cur_primary = cur_dist_obj.distributions[0] if hasattr(cur_dist_obj, "distributions") else cur_dist_obj.distribution
                     kl_to_ref = kl_divergence(cur_primary, ref_dist).mean()
                     policy_loss = policy_loss + current_beta * kl_to_ref
                     kl_anchor_losses.append(kl_to_ref.item())
