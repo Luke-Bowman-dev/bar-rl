@@ -5,7 +5,7 @@ from bar_env import ACTION_SIZE, BAR_DATA, BeyondAllReasonEnv, PREFERRED_1V1_MAP
 
 BASE_DIR = r"C:\ml_projects\bar-rl"
 NUM_WORKERS = 4
-MATCHES_PER_WORKER = 10  # 4 x 10 = 40 BARb Hard vs BARb Hard matches
+MATCHES_PER_WORKER = 10  # 4 x 10 = 40 BARb Hard vs CircuitAI matches
 
 
 def run_record_worker(worker_id):
@@ -18,8 +18,9 @@ def run_record_worker(worker_id):
 
     base_sc = re.sub(r"^\[ai1\]\s*\{[^\}]*\}\s*", "", base_sc, flags=re.MULTILINE)
     base_sc = re.sub(r"(\[player0\]\s*\{)", r"\1\n\tspectator=1;", base_sc, count=1)
-    ai1 = "[ai1]\n{\n\tteam=0;\n\tisfromdemo=0;\n\thost=0;\n\tname=BARb_Hard_0;\n\tversion=stable;\n\tshortname=BARb;\n\t[options]\n\t{\n\t\tprofile=hard;\n\t}\n}\n"
-    base_sc = base_sc.replace("[ai0]", ai1 + "[ai0]", 1)
+    ai1_block = "[ai1]\n{\n\tteam=0;\n\tisfromdemo=0;\n\thost=0;\n\tname=BARb_0;\n\tversion=stable;\n\tshortname=BARb;\n\t[options]\n\t{\n\t\tprofile=hard;\n\t}\n}\n"
+    base_sc = re.sub(r"(\[ai0\][^\[]*?)shortname=[^;]+;", r"\1shortname=CircuitAI;", base_sc, flags=re.DOTALL)
+    base_sc = base_sc.replace("[ai0]", ai1_block + "[ai0]", 1)
 
     all_obs, all_acts = [], []
     for m in range(MATCHES_PER_WORKER):
@@ -60,11 +61,11 @@ def run_record_worker(worker_id):
 
 
 if __name__ == "__main__":
-    print(f"Recording {NUM_WORKERS * MATCHES_PER_WORKER} BARb Hard v7 matches...")
+    print(f"Recording {NUM_WORKERS * MATCHES_PER_WORKER} BARb Hard vs CircuitAI v7 matches...")
     with ProcessPoolExecutor(max_workers=NUM_WORKERS) as ex:
         results = list(ex.map(run_record_worker, range(NUM_WORKERS)))
     obs_arr = np.array([o for r in results for o in r[0]], dtype=np.float32)
     act_arr = np.array([a for r in results for a in r[1]], dtype=np.int64)
-    out = os.path.join(BASE_DIR, "demos_dataset_v7.npz")
+    out = os.path.join(BASE_DIR, "demos_dataset.npz")
     np.savez_compressed(out, obs=obs_arr, acts=act_arr)
     print(f"Saved {len(act_arr):,} v7 BARb Hard steps (shape={obs_arr.shape}) to {out}!")

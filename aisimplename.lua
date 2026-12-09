@@ -1,4 +1,4 @@
--- Hook Spring.Reload so picking "Vanguard (BAR-RL v5)" in normal Skirmish loads bar_rl.sdd (mutator on Beyond All Reason $VERSION)
+-- Hook Spring.Reload so picking "Vanguard (BAR-RL v7)" in normal Skirmish loads bar_rl.sdd (mutator on Beyond All Reason $VERSION)
 if Spring and type(Spring.Reload) == "function" and not Spring._vanguardReloadHooked then
 	Spring._vanguardReloadHooked = true
 	local origReload = Spring.Reload
@@ -14,7 +14,7 @@ end
 
 local subnameMap = {
 	['BARb stable'] = "BARbarian AI",
-	['Vanguard stable'] = "Vanguard (BAR-RL v5)",
+	['Vanguard stable'] = "Vanguard (BAR-RL v7)",
 	['NullAI 0.1'] = "Inactive AI",
 	['ScavengersAI'] = "ScavengersDefense AI",
 	['RaptorsAI'] = "RaptorsDefense AI",

@@ -1,11 +1,11 @@
 @echo off
 setlocal enabledelayedexpansion
-title Install Vanguard (BAR-RL v6) for Beyond All Reason
+title Install Vanguard (BAR-RL v7) for Beyond All Reason
 
 set "BASE_DIR=%~dp0"
 set "BAR_DATA=C:\Program Files\Beyond-All-Reason\data"
 
-:: Auto-export latest trained weights if Python and a v6 model checkpoint exist
+:: Auto-export latest trained weights if Python and a v7 model checkpoint exist
 if exist "%BASE_DIR%export_lua_weights.py" (
     set "PY_EXE="
     if exist "%BASE_DIR%venv\Scripts\python.exe" (
@@ -14,8 +14,8 @@ if exist "%BASE_DIR%export_lua_weights.py" (
         where python >nul 2>&1 && set "PY_EXE=python"
     )
     if defined PY_EXE (
-        if exist "%BASE_DIR%models\bar_ppo_v6_*.zip" (
-            echo Exporting latest Vanguard v6 weights to vanguard_weights.lua...
+        if exist "%BASE_DIR%models\bar_ppo_v7_*.zip" (
+            echo Exporting latest Vanguard v7 weights to vanguard_weights.lua...
             "!PY_EXE!" "%BASE_DIR%export_lua_weights.py"
         )
     )
@@ -58,7 +58,7 @@ if not exist "%WEIGHTS_SRC%" (
     exit /b 1
 )
 
-echo Installing Vanguard (BAR-RL v6) into "%BAR_DATA%"...
+echo Installing Vanguard (BAR-RL v7) into "%BAR_DATA%"...
 
 :: Detect installed Beyond All Reason archive name from infolog.txt (fallback: rapid://byar:test)
 set "BAR_ARCHIVE=rapid://byar:test"
@@ -121,7 +121,7 @@ for /d %%E in ("%BAR_DATA%\engine\*") do (
 )
 
 (
-echo MsgBox "Vanguard ^(BAR-RL v6^) has been successfully installed!" ^& vbCrLf ^& vbCrLf ^& "Launch Beyond All Reason and select Vanguard ^(BAR-RL v6^) in the Skirmish Add AI menu.", vbInformation + vbSystemModal, "Vanguard AI Installer"
+echo MsgBox "Vanguard ^(BAR-RL v7^) has been successfully installed!" ^& vbCrLf ^& vbCrLf ^& "Launch Beyond All Reason and select Vanguard ^(BAR-RL v7^) in the Skirmish Add AI menu.", vbInformation + vbSystemModal, "Vanguard AI Installer"
 ) > "%TEMP%\vanguard_ok.vbs"
 wscript //nologo "%TEMP%\vanguard_ok.vbs"
 del /F /Q "%TEMP%\vanguard_ok.vbs" >nul 2>&1
@@ -137,7 +137,7 @@ if exist "%NULL_STUB%\AIOptions.lua" copy /Y "%NULL_STUB%\AIOptions.lua" "%TARGE
 echo local infos = {
 echo 	{ key = 'shortName', value = 'Vanguard', desc = 'machine conform name.' },
 echo 	{ key = 'version', value = 'stable', desc = 'AI version' },
-echo 	{ key = 'name', value = 'Vanguard ^(BAR-RL v6^)', desc = 'human readable name.' },
+echo 	{ key = 'name', value = 'Vanguard ^(BAR-RL v7^)', desc = 'human readable name.' },
 echo 	{ key = 'description', value = 'Human-paced ~150 EAPM Reinforcement Learning Bot ^(Armada and Cortex^).' },
 echo 	{ key = 'url', value = 'https://github.com' },
 echo 	{ key = 'loadSupported', value = 'no' },
