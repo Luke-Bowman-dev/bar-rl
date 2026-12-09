@@ -1,20 +1,15 @@
-import json
-import os
-import random
-import re
-import subprocess
-import time
 from concurrent.futures import ProcessPoolExecutor
+import json, os, random, re, subprocess, time
 import numpy as np
-from bar_env import BAR_DATA, BeyondAllReasonEnv
+from bar_env import ACTION_SIZE, BAR_DATA, BeyondAllReasonEnv, PREFERRED_1V1_MAPS
 
 BASE_DIR = r"C:\ml_projects\bar-rl"
-NUM_WORKERS = 6
-MATCHES_PER_WORKER = 10  # 6 x 10 = 60 BARb vs BARb matches (~40,000+ transitions)
+NUM_WORKERS = 4
+MATCHES_PER_WORKER = 10  # 4 x 10 = 40 BARb Hard vs BARb Hard matches
 
 
 def run_record_worker(worker_id):
-    helper = BeyondAllReasonEnv(env_id=worker_id, headless=True, opponent="BARb")
+    helper = BeyondAllReasonEnv(env_id=worker_id, headless=True, opponent="BARb", difficulty="hard")
     script_path = os.path.join(helper.write_dir, "_script.txt")
     log_path = os.path.join(helper.write_dir, "infolog.txt")
 
@@ -23,31 +18,22 @@ def run_record_worker(worker_id):
 
     base_sc = re.sub(r"^\[ai1\]\s*\{[^\}]*\}\s*", "", base_sc, flags=re.MULTILINE)
     base_sc = re.sub(r"(\[player0\]\s*\{)", r"\1\n\tspectator=1;", base_sc, count=1)
-    ai1_block = "[ai1]\n{\n\tteam=0;\n\tisfromdemo=0;\n\thost=0;\n\tname=BARb_0;\n\tversion=stable;\n\tshortname=BARb;\n}\n"
-    base_sc = re.sub(r"(\[ai0\][^\[]*?)shortname=[^;]+;", r"\1shortname=CircuitAI;", base_sc, flags=re.DOTALL)
-    base_sc = base_sc.replace("[ai0]", ai1_block + "[ai0]", 1)
+    ai1 = "[ai1]\n{\n\tteam=0;\n\tisfromdemo=0;\n\thost=0;\n\tname=BARb_Hard_0;\n\tversion=stable;\n\tshortname=BARb;\n\t[options]\n\t{\n\t\tprofile=hard;\n\t}\n}\n"
+    base_sc = base_sc.replace("[ai0]", ai1 + "[ai0]", 1)
 
     all_obs, all_acts = [], []
     for m in range(MATCHES_PER_WORKER):
-        sc = base_sc
-        if len(helper.available_maps) >= 2:
-            chosen_map = random.choice(helper.available_maps)
-            sc = re.sub(r"mapname=[^;]+;", f"mapname={chosen_map};", sc)
+        sc = re.sub(r"mapname=[^;]+;", f"mapname={random.choice(PREFERRED_1V1_MAPS)};", base_sc)
         with open(script_path, "w", encoding="utf-8") as f:
             f.write(sc)
-
         if os.path.exists(log_path):
             try:
                 os.remove(log_path)
             except OSError:
                 pass
-
-        proc = subprocess.Popen(
-            [helper.engine_exe, "--write-dir", helper.write_dir, "--isolation", script_path],
-            cwd=BAR_DATA, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
+        proc = subprocess.Popen([helper.engine_exe, "--write-dir", helper.write_dir, "--isolation", script_path], cwd=BAR_DATA, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         start = time.time()
-        while proc.poll() is None and (time.time() - start) < 240:
+        while proc.poll() is None and (time.time() - start) < 300:
             time.sleep(1.0)
         if proc.poll() is None:
             proc.kill()
@@ -60,37 +46,25 @@ def run_record_worker(worker_id):
                 if idx != -1:
                     try:
                         act_s, js = line[idx + 8:].strip().split("|", 1)
-                        st = json.loads(js)
-                        act_int = int(act_s)
-                        if 0 <= act_int < 24:
-                            m_obs.append(helper._encode_obs(st))
-                            m_acts.append(act_int)
+                        st, act_i = json.loads(js), int(act_s)
+                        if 0 <= act_i < ACTION_SIZE:
+                            m_obs.append(helper._encode_obs(st)); m_acts.append(act_i)
                         if st.get("won"):
                             won = True
-                    except Exception as ex:
-                        print("Parse err:", ex)
+                    except Exception:
                         break
-
-        if m_obs and (won or len(m_obs) > 600):
-            all_obs.extend(m_obs)
-            all_acts.extend(m_acts)
+        if m_obs and (won or len(m_obs) > 250):
+            all_obs.extend(m_obs); all_acts.extend(m_acts)
         print(f"[Worker {worker_id}] Match {m+1}/{MATCHES_PER_WORKER}: {len(m_obs)} steps (won={won})")
-
     return all_obs, all_acts
 
 
 if __name__ == "__main__":
-    print(f"Recording {NUM_WORKERS * MATCHES_PER_WORKER} BARb vs BARb v3 matches at 20x speed...")
+    print(f"Recording {NUM_WORKERS * MATCHES_PER_WORKER} BARb Hard v7 matches...")
     with ProcessPoolExecutor(max_workers=NUM_WORKERS) as ex:
         results = list(ex.map(run_record_worker, range(NUM_WORKERS)))
-
-    obs_list, act_list = [], []
-    for o, a in results:
-        obs_list.extend(o)
-        act_list.extend(a)
-
-    obs_arr = np.array(obs_list, dtype=np.float32)
-    act_arr = np.array(act_list, dtype=np.int64)
-    out_path = os.path.join(BASE_DIR, "demos_dataset.npz")
-    np.savez_compressed(out_path, obs=obs_arr, acts=act_arr)
-    print(f"Saved {len(act_arr):,} BARb demonstration steps (shape={obs_arr.shape}) to {out_path}!")
+    obs_arr = np.array([o for r in results for o in r[0]], dtype=np.float32)
+    act_arr = np.array([a for r in results for a in r[1]], dtype=np.int64)
+    out = os.path.join(BASE_DIR, "demos_dataset_v7.npz")
+    np.savez_compressed(out, obs=obs_arr, acts=act_arr)
+    print(f"Saved {len(act_arr):,} v7 BARb Hard steps (shape={obs_arr.shape}) to {out}!")
