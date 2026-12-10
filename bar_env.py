@@ -23,10 +23,11 @@ PREFERRED_1V1_MAPS = [
 
 CURRICULUM_STAGES = {
     1: {"name": "Stage 1: SimpleAI (100%)", "opponent": "SimpleAI", "difficulty": "normal", "self_play_ratio": 0.0},
-    2: {"name": "Stage 2: BARb Easy (100%)", "opponent": "BARb", "difficulty": "easy", "self_play_ratio": 0.0},
-    3: {"name": "Stage 3: BARb Medium (75%) + SP (25%)", "opponent": "BARb", "difficulty": "medium", "self_play_ratio": 0.25},
-    4: {"name": "Stage 4: BARb Hard (50%) + SP (50%)", "opponent": "BARb", "difficulty": "hard", "self_play_ratio": 0.50},
+    2: {"name": "Stage 2: BARb Medium (50%) + Self-Play (50%)", "opponent": "BARb", "difficulty": "medium", "self_play_ratio": 0.50},
+    3: {"name": "Stage 3: BARb Hard (50%) + Self-Play (50%)", "opponent": "BARb", "difficulty": "hard", "self_play_ratio": 0.50},
+    4: {"name": "Stage 4: BARb Hard (25%) + Self-Play (75%)", "opponent": "BARb", "difficulty": "hard", "self_play_ratio": 0.75},
 }
+
 
 
 class BeyondAllReasonEnv(gym.Env):
@@ -46,6 +47,10 @@ class BeyondAllReasonEnv(gym.Env):
         self.write_dir = os.path.join(WORKERS_ROOT, f"worker_{env_id}")
         self.infolog_path = os.path.join(self.write_dir, "infolog.txt")
         self.act_path = os.path.join(self.write_dir, "LuaUI", "Config", "rl_action.txt")
+        self.act1_path = os.path.join(self.write_dir, "LuaUI", "Config", "rl_action_1.txt")
+        self.opp_model = None
+        self.opp_model_path = None
+        self.is_self_play = False        
         self.script_path = os.path.join(self.write_dir, "_script.txt")
         self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
         self._setup_worker_dir()
@@ -80,6 +85,20 @@ class BeyondAllReasonEnv(gym.Env):
                     cc += f"\nInitialSpeed = {spd}\nMinSpeed = {min_s}\nMaxSpeed = {spd}\nRecordDemo = {0 if self.headless else 1}\n"
                     with open(dst, "w", encoding="utf-8") as cf:
                         cf.write(cc)
+    def _load_random_pool_opponent(self):
+        pool_zips = sorted(glob.glob(os.path.join(POOL_DIR, "*.zip")), key=os.path.getmtime)
+        if not pool_zips:
+            self.opp_model, self.opp_model_path = None, None
+            return False
+        chosen = random.choice(pool_zips)
+        if chosen != self.opp_model_path or self.opp_model is None:
+            try:
+                self.opp_model = MaskablePPO.load(chosen, device="cpu")
+                self.opp_model_path = chosen
+            except Exception:
+                self.opp_model, self.opp_model_path = None, None
+                return False
+        return True
 
     def _get_curriculum_cfg(self):
         stage = 1
@@ -100,8 +119,20 @@ class BeyondAllReasonEnv(gym.Env):
         with open(target, "r", encoding="utf-8") as sf:
             sc = sf.read()
         cfg = self._get_curriculum_cfg()
-        opp = cfg["opponent"] if self.headless else self.opponent
+        self.is_self_play = False
+        sp_ratio = cfg["self_play_ratio"] if self.headless else self.self_play_ratio
+        base_opp = cfg["opponent"] if self.headless else self.opponent
         diff = cfg["difficulty"] if self.headless else self.difficulty
+        if sp_ratio > 0.0 and random.random() < sp_ratio and self._load_random_pool_opponent():
+            opp = "NullAI"
+            self.is_self_play = True
+        else:
+            opp = base_opp
+        sp_flag = "1" if self.is_self_play else "0"
+        if re.search(r"rl_selfplay=[^;]+;", sc):
+            sc = re.sub(r"rl_selfplay=[^;]+;", f"rl_selfplay={sp_flag};", sc)
+        else:
+            sc = re.sub(r"(\[modoptions\]\s*\{)", rf"\1\n\trl_selfplay={sp_flag};", sc, count=1)
         sc = re.sub(r"gametype=[^;]+;", "gametype=BAR RL Headless v0.1;", sc, flags=re.I)
         sc = re.sub(r"\[ai1\]\s*\{[^[]*", "", sc, count=1)
         sc = re.sub(r"numusers=\d+;", "numusers=2;", sc)
@@ -128,6 +159,8 @@ class BeyondAllReasonEnv(gym.Env):
         time.sleep(0.3)
         with open(self.act_path, "w", encoding="utf-8") as f:
             f.write("0:0\n")
+        with open(self.act1_path, "w", encoding="utf-8") as f1:
+            f1.write("0:0\n")
         if os.path.exists(self.infolog_path):
             try:
                 os.remove(self.infolog_path)
@@ -141,23 +174,40 @@ class BeyondAllReasonEnv(gym.Env):
         self.log_file = open(self.infolog_path, "r", encoding="utf-8", errors="ignore")
     def _read_next_state(self, timeout=45.0):
         deadline = time.time() + timeout
+        state0 = None
         while time.time() < deadline:
             pos = self.log_file.tell()
             line = self.log_file.readline()
             if not line or not line.endswith("\n"):
                 if line:
                     self.log_file.seek(pos)
+                if state0 is not None:
+                    return state0
                 if self.proc and self.proc.poll() is not None:
                     return None
                 time.sleep(0.005)
                 continue
+            idx1 = line.find("RL_STATE_1:")
+            if idx1 != -1 and self.is_self_play and self.opp_model is not None:
+                try:
+                    state1 = json.loads(line[idx1 + 11:].strip())
+                    obs1 = self._encode_obs(state1)
+                    mask1 = self._extract_mask(state1)
+                    act1, _ = self.opp_model.predict(obs1, action_masks=mask1, deterministic=False)
+                    with open(self.act1_path, "w", encoding="utf-8") as f1:
+                        f1.write(f"{self.seq + 1}:{int(act1)}\n")
+                except Exception:
+                    pass
+                continue
             idx = line.find("RL_STATE:")
             if idx != -1:
                 try:
-                    return json.loads(line[idx + 9:].strip())
+                    state0 = json.loads(line[idx + 9:].strip())
+                    if not self.is_self_play:
+                        return state0
                 except json.JSONDecodeError:
                     continue
-        return None
+        return state0
 
     def action_masks(self):
         return self.last_mask
@@ -211,38 +261,60 @@ class BeyondAllReasonEnv(gym.Env):
     def _compute_reward(self, state):
         if state is None:
             return -2.0
-        e = state["econ"]
+        e, b = state["econ"], state["base"]
         frame = state.get("frame", 0)
         rew = 0.0
         m_gain = e["m_inc"] - self.prev_m_inc
         if m_gain > 0:
-            rew += 0.8 * m_gain
+            rew += 1.2 * m_gain
         self.prev_m_inc = e["m_inc"]
         ally_now = sum(state.get("my_roles", {}).values())
         en_now = sum(state.get("en_roles", {}).values())
-        rew += 0.004 * (ally_now - self.prev_ally_army) + 0.010 * max(0.0, self.prev_en_vis - en_now)
+        rew += 0.004 * (ally_now - self.prev_ally_army) + 0.015 * max(0.0, self.prev_en_vis - en_now)
         self.prev_ally_army, self.prev_en_vis = ally_now, en_now
+        lost_eco_now, lost_cons_now = int(e.get("lost_eco", 0)), int(e.get("lost_cons", 0))
+        rew -= 3.5 * max(0, lost_eco_now - getattr(self, "prev_lost_eco", 0))
+        rew -= 4.0 * max(0, lost_cons_now - getattr(self, "prev_lost_cons", 0))
+        self.prev_lost_eco, self.prev_lost_cons = lost_eco_now, lost_cons_now
+        if e.get("idle", 0) > 0:
+            rew -= 0.04 * float(e["idle"])
+        if frame >= 3600 and float(e.get("home_rad_cov", e.get("rad_cov", 0.0))) < 0.50:
+            rew -= 0.05
+        if b.get("allyAtBase", 0) > 400:
+            rew += 0.04
+        if e["m_ratio"] > 0.85 and e["m_inc"] > 10.0:
+            rew -= 0.04
+        if e["fac2"] >= 1 and not getattr(self, "got_fac2", False):
+            self.got_fac2 = True
+            rew += 8.0
+        if e["air"] >= 1 and not getattr(self, "got_air", False):
+            self.got_air = True
+            rew += 5.0
         if e.get("wasted", 0) == 1:
             rew -= 0.02
         if frame >= 2400 and e["fac1"] < 1:
             rew -= 0.05
-        is_done = bool(state.get("game_over", False)) or (frame > 36000)
+        max_frames = 81000 if getattr(self, "current_stage", 1) >= 4 else 36000
+        is_done = bool(state.get("game_over", False)) or (frame > max_frames)
         if is_done:
             won = bool(state.get("won", False))
-            eco_win = (e["m_inc"] > 12.0) and (e["my_mex"] > e["en_mex"] + 2)
-            self.last_effective_win = bool(won or eco_win)
-            rew += 100.0 if self.last_effective_win else -100.0
+            army_dom = (ally_now > max(en_now * 1.5, 1200.0)) and (e["m_inc"] >= 10.0)
+            eco_win = (e["m_inc"] >= 14.0) and (e["my_mex"] >= e["en_mex"])
+            self.last_effective_win = bool(won or army_dom or eco_win)
+            speed_bonus = max(0.0, 50.0 * (1.0 - frame / float(max_frames))) if won else 0.0
+            rew += (150.0 + speed_bonus) if self.last_effective_win else -100.0
         return float(rew)
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         self.seq, self.prev_m_inc, self.prev_ally_army, self.prev_en_vis = 0, 0.0, 0.0, 0.0
+        self.prev_lost_eco, self.prev_lost_cons = 0, 0
         self.last_effective_win = False
+        self.got_fac2, self.got_air = False, False
         self._launch_engine()
         st = self._read_next_state(timeout=120.0)
         self.last_mask = self._extract_mask(st)
         return self._encode_obs(st), {}
-
     def step(self, action):
         self.seq += 1
         with open(self.act_path, "w", encoding="utf-8") as f:
@@ -252,8 +324,9 @@ class BeyondAllReasonEnv(gym.Env):
             return np.zeros(OBS_SIZE, dtype=np.float32), -2.0, True, False, {"effective_win": False}
         self.last_mask = self._extract_mask(st)
         rew = self._compute_reward(st)
+        max_frames = 81000 if getattr(self, "current_stage", 1) >= 4 else 36000
         done = bool(st.get("game_over", False))
-        trunc = st.get("frame", 0) > 36000
+        trunc = st.get("frame", 0) > max_frames
         return self._encode_obs(st), rew, done, trunc, {"frame": st.get("frame", 0), "effective_win": self.last_effective_win}
 
     def close(self):
