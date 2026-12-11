@@ -278,10 +278,14 @@ class BeyondAllReasonEnv(gym.Env):
         self.prev_lost_eco, self.prev_lost_cons = lost_eco_now, lost_cons_now
         if e.get("idle", 0) > 0:
             rew -= 0.04 * float(e["idle"])
-        if frame >= 3600 and float(e.get("home_rad_cov", e.get("rad_cov", 0.0))) < 0.50:
-            rew -= 0.05
-        if b.get("allyAtBase", 0) > 400:
-            rew += 0.04
+        if frame >= 3600:
+            uncapped = int(e.get("uncapped_home_mex", 0))
+            if uncapped > 0:
+                rew -= 0.025 * float(uncapped)
+            if float(e.get("home_rad_cov", e.get("rad_cov", 0.0))) < 0.50:
+                rew -= 0.05
+        if b.get("allyAtBase", 0) > 600 and lost_eco_now == getattr(self, "prev_lost_eco", 0):
+            rew += 0.025
         if e["m_ratio"] > 0.85 and e["m_inc"] > 10.0:
             rew -= 0.04
         if e["fac2"] >= 1 and not getattr(self, "got_fac2", False):
