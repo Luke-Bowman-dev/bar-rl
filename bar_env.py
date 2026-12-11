@@ -296,6 +296,8 @@ class BeyondAllReasonEnv(gym.Env):
             rew += 5.0
         if e.get("wasted", 0) == 1:
             rew -= 0.02
+        if e.get("last_act", 0) == 7 and e.get("wasted", 0) == 0:
+            rew += 0.15        
         if frame >= 2400 and e["fac1"] < 1:
             rew -= 0.05
         max_frames = 81000 if getattr(self, "current_stage", 1) >= 4 else 36000
