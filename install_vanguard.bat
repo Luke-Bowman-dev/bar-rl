@@ -63,9 +63,12 @@ echo Installing Vanguard (BAR-RL v7) into "%BAR_DATA%"...
 :: Detect installed Beyond All Reason archive name from infolog.txt (fallback: rapid://byar:test)
 set "BAR_ARCHIVE=rapid://byar:test"
 if exist "%BAR_DATA%\infolog.txt" (
-    for /f "tokens=2 delims==" %%A in ('findstr /C:"arName=\"Beyond All Reason" "%BAR_DATA%\infolog.txt"') do (
+    for /f "tokens=*" %%A in ('findstr /C:"Beyond All Reason" "%BAR_DATA%\infolog.txt"') do (
         set "RAW_AR=%%~A"
-        for /f "tokens=1 delims=)" %%B in ("!RAW_AR!") do set "BAR_ARCHIVE=%%~B"
+        set "RAW_AR=!RAW_AR:*arName=!"
+        set "RAW_AR=!RAW_AR:~2!"
+        for /f "tokens=1 delims=," %%B in ("!RAW_AR!") do set "RAW_AR=%%B"
+        set "BAR_ARCHIVE=!RAW_AR:~0,-1!"
     )
 )
 (

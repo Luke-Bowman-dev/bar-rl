@@ -1746,6 +1746,11 @@ if gadgetHandler:IsSyncedCode() then
     local planRemaining = clamp((ctx.planUntil - frame) / PLAN_DURATION, 0, 1)
     local myAlly = select(6, Spring.GetTeamInfo(ctx.id))
     local actionMask = computeActionMask(ctx, frame)
+    if ctx.plan > 0 and frame < ctx.planUntil then
+      for i = 1, #actionMask do
+        actionMask[i] = i == ctx.plan + 1 and 1 or 0
+      end
+    end
     local activePlan = ctx.plan
     local pathCacheSize = 0
     for _ in pairs(ctx.pathCache) do pathCacheSize = pathCacheSize + 1 end
@@ -2034,6 +2039,7 @@ if gadgetHandler:IsSyncedCode() then
     local ctx = teams[teamID]
     if not ctx or not ctx.active or plan < 0 or plan > 9 then return end
     local frame = Spring.GetGameFrame()
+    if ctx.plan > 0 and frame < ctx.planUntil then return end
     local mask = computeActionMask(ctx, frame)
     ctx.lastAction = plan
     ctx.lastActionFrame = frame

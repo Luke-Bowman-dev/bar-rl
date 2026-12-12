@@ -321,6 +321,17 @@ class BeyondAllReasonEnv(gym.Env):
     def _launch_engine(self):
         self.close()
         self._randomize_script(self.script_path)
+        source_mod = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bar_rl.sdd")
+        installed_mod = os.path.join(BAR_DATA, "games", "bar_rl.sdd")
+        if not os.path.isdir(source_mod):
+            raise FileNotFoundError(f"Could not find project mod: {source_mod}")
+        try:
+            shutil.copytree(source_mod, installed_mod, dirs_exist_ok=True)
+        except OSError as error:
+            raise OSError(
+                f"Could not stage project mod into {installed_mod}; "
+                "check write permissions for the BAR data directory."
+            ) from error
         time.sleep(0.3)
         with open(self.act_path, "w", encoding="utf-8") as action_file:
             action_file.write("0:0\n")

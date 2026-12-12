@@ -229,7 +229,6 @@ def main():
             environment.close()
         except (OSError, RuntimeError):
             pass
-        os.system("taskkill /F /IM spring-headless.exe >nul 2>&1")
 
 
 if __name__ == "__main__":
