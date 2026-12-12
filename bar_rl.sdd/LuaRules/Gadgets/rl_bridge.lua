@@ -888,7 +888,13 @@ if gadgetHandler:IsSyncedCode() then
   local function queueAir(ctx)
     local factory = findFactory(ctx, "air")
     if not factory or getFactoryQueueLen(factory) >= 5 then return false end
-    local unitDef = ctx.unitDefMap.air_fighter or ctx.unitDefMap.air_bomber
+    local fighterCount = countUnitDef(ctx, ctx.unitDefMap.air_fighter)
+    local bomberCount = countUnitDef(ctx, ctx.unitDefMap.air_bomber)
+    local queued = getFactoryQueueLen(factory)
+    local unitDef = fighterCount <= bomberCount
+      and ctx.unitDefMap.air_fighter
+      or ctx.unitDefMap.air_bomber
+    if not unitDef then unitDef = ctx.unitDefMap.air_fighter or ctx.unitDefMap.air_bomber end
     return unitDef and issueCommand(ctx, factory, -unitDef, {}, {}) or false
   end
 
@@ -1036,21 +1042,26 @@ if gadgetHandler:IsSyncedCode() then
 
   local function orderAirUnits(ctx)
     local target = findEnemyEconomyTarget(ctx)
-    local airUnits = {}
+    local fighters, bombers = {}, {}
     for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
       local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
       if def and def.canFly then
-        airUnits[#airUnits + 1] = unitID
+        local defID = Spring.GetUnitDefID(unitID)
+        if defID == ctx.unitDefMap.air_bomber then
+          bombers[#bombers + 1] = unitID
+        else
+          fighters[#fighters + 1] = unitID
+        end
       end
     end
-    if #airUnits == 0 then return false end
+    if #fighters == 0 and #bombers == 0 then return false end
     if not target then
       local enemyBase = ctx.enemyBaseX and ctx.enemyBaseZ
       if not enemyBase then return false end
       target = {id = nil, x = ctx.enemyBaseX, z = ctx.enemyBaseZ, visible = false}
     end
     local acted = false
-    for _, unitID in ipairs(airUnits) do
+    for _, unitID in ipairs(fighters) do
       local path = getPathInfo(ctx, unitID, target.x, target.z)
       if path.reachable and path.length <= 3200 and path.detour <= 1.85 then
         if target.id and target.visible then
@@ -1058,6 +1069,30 @@ if gadgetHandler:IsSyncedCode() then
         else
           acted = issueCommand(ctx, unitID, CMD.FIGHT,
             {target.x, Spring.GetGroundHeight(target.x, target.z), target.z}, {}) or acted
+        end
+      end
+    end
+    local bomberTarget = target
+    if bomberTarget.id and bomberTarget.visible then
+      for i, unitID in ipairs(bombers) do
+        local path = getPathInfo(ctx, unitID, bomberTarget.x, bomberTarget.z)
+        if path.reachable and path.length <= 3600 and path.detour <= 1.90 then
+          local offset = ((i - 1) % 3) - 1
+          local tx = clamp(bomberTarget.x + offset * 160, 100, mapX - 100)
+          local tz = clamp(bomberTarget.z + offset * 90, 100, mapZ - 100)
+          acted = issueCommand(ctx, unitID, CMD.ATTACK,
+            {tx, Spring.GetGroundHeight(tx, tz), tz}, {}) or acted
+        end
+      end
+    else
+      for i, unitID in ipairs(bombers) do
+        local path = getPathInfo(ctx, unitID, bomberTarget.x, bomberTarget.z)
+        if path.reachable and path.length <= 3600 and path.detour <= 1.90 then
+          local offset = ((i - 1) % 3) - 1
+          local tx = clamp(bomberTarget.x + offset * 160, 100, mapX - 100)
+          local tz = clamp(bomberTarget.z + offset * 90, 100, mapZ - 100)
+          acted = issueCommand(ctx, unitID, CMD.ATTACK,
+            {tx, Spring.GetGroundHeight(tx, tz), tz}, {}) or acted
         end
       end
     end
