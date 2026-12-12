@@ -4,10 +4,14 @@ venv/
 .venv/
 workers/
 logs/
+logs_v7/
 models/pool/
 models/archive*/
 models/old*/
 models/bar_ppo_v5_*_steps.zip
+models_v7/
+logs_v8/
+models_v8/
 demos_dataset.npz
 *.sdfz
 infolog.txt
