@@ -6,6 +6,6 @@ return {
   description = "Beyond All Reason with Vanguard RL Skirmish AI",
   modtype = 1,
   depend = {
-    "rapid://byar:test"
+    "Beyond All Reason test-32159-bd98fc0"
   }
 }

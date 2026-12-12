@@ -369,6 +369,15 @@ if gadgetHandler:IsSyncedCode() then
     return ctx.baseConID ~= nil and unitID ~= ctx.baseConID
   end
 
+  local function canBuilderReachSite(ctx, unitID, targetX, targetZ, homeRadius)
+    if canBuilderLeaveBase(ctx, unitID) then return true end
+    if unitID ~= ctx.baseConID then return false end
+    local x, _, z = Spring.GetUnitPosition(unitID)
+    if not x or not targetX or not targetZ then return false end
+    local dx, dz = x - targetX, z - targetZ
+    return dx * dx + dz * dz <= homeRadius * homeRadius
+  end
+
   local function getAvailableBuilder(ctx, preferT2, targetX, targetZ)
     local best, bestScore = nil, math.huge
     for _, unitID in ipairs(getBuilders(ctx, true)) do
@@ -392,6 +401,16 @@ if gadgetHandler:IsSyncedCode() then
       end
     end
     return best
+  end
+
+  local function hasPendingBuildOrder(ctx, buildDefID)
+    if not buildDefID then return false end
+    for _, builderID in ipairs(getBuilders(ctx, true)) do
+      if hasCommand(builderID, -buildDefID) then return true end
+      local targetID = Spring.GetUnitIsBuilding(builderID)
+      if targetID and Spring.GetUnitDefID(targetID) == buildDefID then return true end
+    end
+    return false
   end
 
   local function hasBuildingClearance(ctx, buildDefID, px, pz, padding)
@@ -473,8 +492,7 @@ if gadgetHandler:IsSyncedCode() then
           local bx, _, bz = Spring.GetUnitPosition(builder)
           local targetDistance = bx and math.sqrt((bx - px)^2 + (bz - pz)^2) or 0
           if def and (not preferT2 or (def.techLevel or 1) >= 2)
-            and canBuilderLeaveBase(ctx, builder)
-            and (builder ~= ctx.baseConID or targetDistance <= 700)
+            and canBuilderReachSite(ctx, builder, px, pz, 700)
             and targetDistance > 96
             and isEfficientPath(ctx, builder, px, pz, math.max(1600, radius * 4), 1.65) then
             local path = getPathInfo(ctx, builder, px, pz)
@@ -656,7 +674,7 @@ if gadgetHandler:IsSyncedCode() then
           local px, py, pz = Spring.Pos2BuildPos(ctx.unitDefMap.mex, spot.x, 0, spot.z)
           if px then
             for _, builder in ipairs(builders) do
-              if canBuilderLeaveBase(ctx, builder) then
+              if canBuilderReachSite(ctx, builder, px, pz, 700) then
                 local path = getPathInfo(ctx, builder, px, pz)
                 if path.reachable and path.length <= 1800 and path.detour <= 1.65 then
                   local def = UnitDefs[Spring.GetUnitDefID(builder) or -1]
@@ -715,6 +733,7 @@ if gadgetHandler:IsSyncedCode() then
     local target = windStrong and 4 or 2
     local count = countUnits(ctx, energyDef)
     if count >= target then return false end
+    if hasPendingBuildOrder(ctx, energyDef) then return true end
     local fx, fz = getEnergyAnchor(ctx)
     local useAlt = resources.eRatio < 0.30 or resources.eInc < resources.ePull
     return placeBuilding(ctx, energyDef, fx, fz, 420, 64, 36, false)
@@ -722,6 +741,15 @@ if gadgetHandler:IsSyncedCode() then
 
   local function buildLab(ctx)
     if findFactory(ctx, 1) or not ctx.unitDefMap.lab1 then return false end
+    if getMexCount(ctx) < 1 or getUnfinishedMexCount(ctx) > 0 then return false end
+    local windStrong = (Game.windMax or 0) >= 15 and (Game.windMin or 0) >= 6
+    local energyDef = windStrong and ctx.unitDefMap.wind or ctx.unitDefMap.solar
+    local energyTarget = windStrong and 4 or 2
+    if countUnits(ctx, energyDef) < energyTarget
+      or hasPendingBuildOrder(ctx, energyDef) then
+      return false
+    end
+    if hasPendingBuildOrder(ctx, ctx.unitDefMap.lab1) then return true end
     return placeBuilding(ctx, ctx.unitDefMap.lab1, ctx.homeX, ctx.homeZ, 420, 48, 32, false)
   end
 
@@ -730,6 +758,7 @@ if gadgetHandler:IsSyncedCode() then
     if not factory then return false end
     local _, _, _, _, progress = Spring.GetUnitHealth(factory)
     if not progress or progress >= 1.0 then return false end
+    if hasPendingBuildOrder(ctx, Spring.GetUnitDefID(factory)) then return true end
     local builder = getAvailableBuilder(ctx, false)
     if not builder then return false end
     for _, command in ipairs(getUnitCommands(builder)) do
@@ -853,7 +882,7 @@ if gadgetHandler:IsSyncedCode() then
       if Spring.GetUnitDefID(unitID) == ctx.unitDefMap.mex then
         local x, _, z = Spring.GetUnitPosition(unitID)
         if x then
-          if canBuilderLeaveBase(ctx, t2Con) then
+          if canBuilderReachSite(ctx, t2Con, x, z, 700) then
             local path = getPathInfo(ctx, t2Con, x, z)
             if path.reachable and path.length <= 2400 and path.detour <= 1.65 then
               candidates[#candidates + 1] = {x = x, z = z, d = path.length}
@@ -1532,8 +1561,18 @@ if gadgetHandler:IsSyncedCode() then
     elseif plan == 2 then
       local factory = findFactory(ctx, 1)
       if factory then
+        if assistUnfinishedFactory(ctx) then return true end
         if queueOpeningUnits(ctx) then return true end
         return buildRadarAndDefense(ctx)
+      end
+      if getMexCount(ctx) < 1 or getUnfinishedMexCount(ctx) > 0 then
+        return buildMex(ctx)
+      end
+      local windStrong = (Game.windMax or 0) >= 15 and (Game.windMin or 0) >= 6
+      local energyDef = windStrong and ctx.unitDefMap.wind or ctx.unitDefMap.solar
+      local energyTarget = windStrong and 4 or 2
+      if countUnits(ctx, energyDef) < energyTarget then
+        return buildOpeningEnergy(ctx)
       end
       return buildLab(ctx)
     elseif plan == 3 then
@@ -1738,7 +1777,11 @@ if gadgetHandler:IsSyncedCode() then
     local airFactory = findFactory(ctx, "air")
     local factoryBuilding = factory1 and Spring.GetUnitIsBuilding(factory1) or nil
     local factoryBuildingDef = factoryBuilding and Spring.GetUnitDefID(factoryBuilding) or 0
-    local _, _, _, _, factoryProgress = factory1 and Spring.GetUnitHealth(factory1) or nil
+    local factoryProgress = 1
+    if factory1 then
+      local _, _, _, _, progress = Spring.GetUnitHealth(factory1)
+      factoryProgress = progress or 1
+    end
     local builderQueue, builderBuilding, mexCommands, builderSpeed, builderIsBuilder,
       builderCanMove, builderCanResurrect, commandTargetX, commandTargetZ =
       getBuilderTelemetry(ctx)
