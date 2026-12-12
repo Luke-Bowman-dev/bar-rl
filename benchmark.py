@@ -59,6 +59,7 @@ def main():
                 side=side,
                 map_name=map_name,
                 start_position=position,
+                stage_override=3,
             )
             observation, _ = environment.reset()
             done = False

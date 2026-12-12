@@ -19,6 +19,7 @@ if gadgetHandler:IsSyncedCode() then
   local APM_PER_FRAME = MAX_APM / (60.0 * 30.0)
   local PLAN_DURATION = 900
   local WRECK_MEMORY_FRAMES = 2700
+  local THREAT_MEMORY_FRAMES = 900
   local metalSpots = {}
   local teams = {}
   local matchStarted = false
@@ -70,6 +71,9 @@ if gadgetHandler:IsSyncedCode() then
         knownWrecks = {},
         laneDamageFrame = {0, 0, 0},
         unitRole = {},
+        threatMemory = {},
+        baseConID = nil,
+        baseConUntil = 0,
         pathCache = {},
         pathRejects = 0,
         lostEco = 0,
@@ -77,7 +81,6 @@ if gadgetHandler:IsSyncedCode() then
         lastMexOrderFrame = -999,
         wreckMetalRecovered = 0,
         wreckMetalLost = 0,
-        baseConID = nil,
         t2BundleQueued = 0
       }
     end
@@ -339,14 +342,20 @@ if gadgetHandler:IsSyncedCode() then
     for _, unitID in ipairs(getBuilders(ctx, true)) do
       local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
       if def and (not preferT2 or (def.techLevel or 1) >= 2) then
-        local queue = getUnitCommands(unitID)
-        local queuePenalty = #queue * 1.5
-        local path = targetX and getPathInfo(ctx, unitID, targetX, targetZ) or nil
-        if not targetX or (path.reachable and path.detour <= 1.65) then
-          local distance = path and path.length / 500.0 or 0
-          local commanderPenalty = isCommander(def) and 0.30 or 0
-          local score = queuePenalty + distance + commanderPenalty
-          if score < bestScore then best, bestScore = unitID, score end
+        local ux, _, uz = Spring.GetUnitPosition(unitID)
+        local targetDistance = targetX and ux and math.sqrt((ux - targetX)^2 + (uz - targetZ)^2) or 0
+        if unitID == ctx.baseConID and targetX and targetDistance > 700 then
+          -- Keep the designated base constructor near the home economy.
+        else
+          local queue = getUnitCommands(unitID)
+          local queuePenalty = #queue * 1.5
+          local path = targetX and getPathInfo(ctx, unitID, targetX, targetZ) or nil
+          if not targetX or (path.reachable and path.detour <= 1.65) then
+            local distance = path and path.length / 500.0 or 0
+            local commanderPenalty = isCommander(def) and 0.30 or 0
+            local score = queuePenalty + distance + commanderPenalty
+            if score < bestScore then best, bestScore = unitID, score end
+          end
         end
       end
     end
@@ -406,7 +415,10 @@ if gadgetHandler:IsSyncedCode() then
         and Spring.TestBuildOrder(buildDefID, px, py, pz, 0) > 0 then
         for _, builder in ipairs(getBuilders(ctx, true)) do
           local def = UnitDefs[Spring.GetUnitDefID(builder) or -1]
+          local bx, _, bz = Spring.GetUnitPosition(builder)
+          local targetDistance = bx and math.sqrt((bx - px)^2 + (bz - pz)^2) or 0
           if def and (not preferT2 or (def.techLevel or 1) >= 2)
+            and (builder ~= ctx.baseConID or targetDistance <= 700)
             and isEfficientPath(ctx, builder, px, pz, math.max(1600, radius * 4), 1.65) then
             local path = getPathInfo(ctx, builder, px, pz)
             local score = path.length + #getUnitCommands(builder) * 500
@@ -462,6 +474,27 @@ if gadgetHandler:IsSyncedCode() then
 
   local function getMexCount(ctx)
     return countUnits(ctx, ctx.unitDefMap.mex) + countUnits(ctx, ctx.unitDefMap.t2_mex)
+  end
+
+  local function countUnitDef(ctx, defID)
+    if not defID then return 0 end
+    local count = 0
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      if Spring.GetUnitDefID(unitID) == defID then count = count + 1 end
+    end
+    return count
+  end
+
+  local function countUnfinishedBuildings(ctx, defID)
+    if not defID then return 0 end
+    local count = 0
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      if Spring.GetUnitDefID(unitID) == defID then
+        local _, _, _, _, progress = Spring.GetUnitHealth(unitID)
+        if progress and progress < 1.0 then count = count + 1 end
+      end
+    end
+    return count
   end
 
   local function getUnfinishedMexCount(ctx)
@@ -559,7 +592,6 @@ if gadgetHandler:IsSyncedCode() then
                   pz = pz,
                   d = score
                 }
-              else
               end
             end
           end
@@ -632,15 +664,49 @@ if gadgetHandler:IsSyncedCode() then
     if not factory then return false end
     local resources = getResourceState(ctx)
     local raiderCount = countUnits(ctx, ctx.unitDefMap.raider)
-    local constructorCount = countUnits(ctx, ctx.unitDefMap.con1)
-      + countUnits(ctx, ctx.unitDefMap.con2)
+    local constructorCount = countUnitDef(ctx, ctx.unitDefMap.con1)
+      + countUnitDef(ctx, ctx.unitDefMap.con2)
+    local unfinishedMajor = countUnfinishedBuildings(ctx, ctx.unitDefMap.lab1)
+      + countUnfinishedBuildings(ctx, ctx.unitDefMap.lab2)
+      + countUnfinishedBuildings(ctx, ctx.unitDefMap.nano)
+      + countUnfinishedBuildings(ctx, ctx.unitDefMap.fusion)
+    local desiredConstructors = math.min(6, 2 + math.floor(resources.mInc / 15) + (unfinishedMajor > 0 and 1 or 0))
     local queueLen = getFactoryQueueLen(factory)
     if queueLen >= 5 then return false end
     if raiderCount < 5 and ctx.unitDefMap.raider and resources.mInc >= 4 then
       return issueCommand(ctx, factory, -ctx.unitDefMap.raider, {}, {})
     end
-    if constructorCount < 2 and ctx.unitDefMap.con1 and resources.mInc >= 6 then
+    if constructorCount < desiredConstructors and ctx.unitDefMap.con1 and resources.mInc >= 6 then
       return issueCommand(ctx, factory, -ctx.unitDefMap.con1, {}, {})
+    end
+    return false
+  end
+
+  local function assignBaseConstructor(ctx)
+    local builders = getBuilders(ctx, false)
+    if #builders < 3 then return end
+    if ctx.baseConID and Spring.ValidUnitID(ctx.baseConID) then return end
+    local best, bestDistance = nil, math.huge
+    for _, unitID in ipairs(builders) do
+      local x, _, z = Spring.GetUnitPosition(unitID)
+      if x then
+        local distance = (x - ctx.homeX)^2 + (z - ctx.homeZ)^2
+        if distance < bestDistance then best, bestDistance = unitID, distance end
+      end
+    end
+    ctx.baseConID = best
+  end
+
+  local function maintainBaseConstructor(ctx)
+    assignBaseConstructor(ctx)
+    if not ctx.baseConID or not Spring.ValidUnitID(ctx.baseConID) then return false end
+    local x, _, z = Spring.GetUnitPosition(ctx.baseConID)
+    local frame = Spring.GetGameFrame()
+    if x and (x - ctx.homeX)^2 + (z - ctx.homeZ)^2 > 620^2
+      and frame >= ctx.baseConUntil then
+      local hy = Spring.GetGroundHeight(ctx.homeX, ctx.homeZ)
+      ctx.baseConUntil = frame + 300
+      return issueCommand(ctx, ctx.baseConID, CMD.MOVE, {ctx.homeX, hy, ctx.homeZ}, {})
     end
     return false
   end
@@ -670,6 +736,59 @@ if gadgetHandler:IsSyncedCode() then
     return false
   end
 
+  local function queueT2Support(ctx)
+    local factory = findFactory(ctx, 2)
+    if not factory or getFactoryQueueLen(factory) >= 5 then return false end
+    local t2Cons = countUnitDef(ctx, ctx.unitDefMap.con2)
+    local assistBots = countUnitDef(ctx, ctx.unitDefMap.assist_bot)
+    if t2Cons < 2 and ctx.unitDefMap.con2 then
+      return issueCommand(ctx, factory, -ctx.unitDefMap.con2, {}, {})
+    end
+    if assistBots < 2 and ctx.unitDefMap.assist_bot then
+      return issueCommand(ctx, factory, -ctx.unitDefMap.assist_bot, {}, {})
+    end
+    return false
+  end
+
+  local function buildT2Economy(ctx)
+    local resources = getResourceState(ctx)
+    local t2Con = nil
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      if Spring.GetUnitDefID(unitID) == ctx.unitDefMap.con2 then
+        t2Con = unitID
+        break
+      end
+    end
+    if not t2Con then return false end
+    if resources.mInc >= 30 and resources.eInc >= 500 and ctx.unitDefMap.fusion then
+      local fx, fz = getEnergyAnchor(ctx)
+      if placeBuilding(ctx, ctx.unitDefMap.fusion, fx, fz, 520, 64, 56, true) then
+        return true
+      end
+    end
+    if not ctx.unitDefMap.t2_mex then return false end
+    local candidates = {}
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      if Spring.GetUnitDefID(unitID) == ctx.unitDefMap.mex then
+        local x, _, z = Spring.GetUnitPosition(unitID)
+        if x then
+          local path = getPathInfo(ctx, t2Con, x, z)
+          if path.reachable and path.length <= 2400 and path.detour <= 1.65 then
+            candidates[#candidates + 1] = {x = x, z = z, d = path.length}
+          end
+        end
+      end
+    end
+    table.sort(candidates, function(a, b) return a.d < b.d end)
+    for _, candidate in ipairs(candidates) do
+      local px, py, pz = Spring.Pos2BuildPos(ctx.unitDefMap.t2_mex, candidate.x, 0, candidate.z)
+      if px and Spring.TestBuildOrder(ctx.unitDefMap.t2_mex, px, py, pz, 0) > 0 then
+        return issueCommand(ctx, t2Con, -ctx.unitDefMap.t2_mex, {px, py, pz, 0}, {})
+      end
+    end
+    return false
+  end
+
   local function buildAirLab(ctx)
     local resources = getResourceState(ctx)
     if not findFactory(ctx, 1) or findFactory(ctx, "air") or not ctx.unitDefMap.airlab then return false end
@@ -688,6 +807,178 @@ if gadgetHandler:IsSyncedCode() then
     if not factory or getFactoryQueueLen(factory) >= 5 then return false end
     local unitDef = ctx.unitDefMap.air_fighter or ctx.unitDefMap.air_bomber
     return unitDef and issueCommand(ctx, factory, -unitDef, {}, {}) or false
+  end
+
+  local function buildRadarAndDefense(ctx)
+    local resources = getResourceState(ctx)
+    local radarCount = countUnitDef(ctx, ctx.unitDefMap.radar)
+    if radarCount < 3 and ctx.unitDefMap.radar and resources.mInc >= 8 and resources.eInc >= 80 then
+      local dx, dz = ctx.enemyX - ctx.homeX, ctx.enemyZ - ctx.homeZ
+      local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
+      local fx, fz = dx / len, dz / len
+      local rx, rz = -fz, fx
+      local sign = radarCount == 0 and 1 or -1
+      local anchorX = ctx.homeX + fx * math.min(len * 0.55, 1300)
+        + rx * math.min(mapX, mapZ) * 0.20 * sign
+      local anchorZ = ctx.homeZ + fz * math.min(len * 0.55, 1300)
+        + rz * math.min(mapX, mapZ) * 0.20 * sign
+      if placeBuilding(ctx, ctx.unitDefMap.radar, anchorX, anchorZ, 420, 64, 32, false) then
+        return true
+      end
+    end
+    if not ctx.unitDefMap.llt then return false end
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      if Spring.GetUnitDefID(unitID) == ctx.unitDefMap.mex then
+        local x, _, z = Spring.GetUnitPosition(unitID)
+        if x then
+          local protected = false
+          for _, nearbyID in ipairs(Spring.GetUnitsInCylinder(x, z, 360, ctx.id)) do
+            local nearbyDef = Spring.GetUnitDefID(nearbyID)
+            if nearbyDef == ctx.unitDefMap.llt or nearbyDef == ctx.unitDefMap.hlt then
+              protected = true
+              break
+            end
+          end
+          if not protected then
+            for angle = 0, math.pi * 1.75, math.pi * 0.25 do
+              local px, py, pz = Spring.Pos2BuildPos(
+                ctx.unitDefMap.llt,
+                x + math.cos(angle) * 90,
+                0,
+                z + math.sin(angle) * 90
+              )
+              if px and Spring.TestBuildOrder(ctx.unitDefMap.llt, px, py, pz, 0) > 0
+                and placeBuilding(ctx, ctx.unitDefMap.llt, px, pz, 96, 48, 24, false) then
+                return true
+              end
+            end
+          end
+        end
+      end
+    end
+    return false
+  end
+
+  local function findEnemyEconomyTarget(ctx)
+    local targets = {}
+    for _, enemyID in ipairs(Spring.GetAllUnits()) do
+      local enemyTeam = Spring.GetUnitTeam(enemyID)
+      if enemyTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, enemyTeam) then
+        local los = Spring.GetUnitLosState(enemyID, ctx.id)
+        if los and (los.los or los.radar) then
+          local def = UnitDefs[Spring.GetUnitDefID(enemyID) or -1]
+          local isEconomy = def and (
+            (def.extractsMetal or 0) > 0
+            or (def.energyMake or 0) > 0
+            or (def.windGenerator or 0) > 0
+          )
+          if isEconomy then
+            local x, _, z = Spring.GetUnitPosition(enemyID)
+            if x then
+              local guarded = hasThreatNear(ctx, x, z, 560)
+              local commanderGuarded = false
+              for _, nearbyID in ipairs(Spring.GetUnitsInCylinder(x, z, 560)) do
+                local nearbyDef = UnitDefs[Spring.GetUnitDefID(nearbyID) or -1]
+                if nearbyDef and isCommander(nearbyDef) then
+                  commanderGuarded = true
+                  break
+                end
+              end
+              local value = (def.extractsMetal or 0) > 0 and 3 or 2
+              local score = value * 1000 + (guarded or commanderGuarded and 0 or 500)
+                - math.sqrt((x - ctx.homeX)^2 + (z - ctx.homeZ)^2) * 0.04
+              targets[#targets + 1] = {
+                id = enemyID,
+                x = x,
+                z = z,
+                score = score,
+                guarded = guarded or commanderGuarded,
+                visible = los.los
+              }
+            end
+          end
+        end
+      end
+    end
+    table.sort(targets, function(a, b)
+      if a.guarded ~= b.guarded then return not a.guarded end
+      return a.score > b.score
+    end)
+    return targets[1]
+  end
+
+  local function raidEnemyEconomy(ctx)
+    local target = findEnemyEconomyTarget(ctx)
+    if not target then return false end
+    local raiders = {}
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+      if def and getUnitRole(def) == "raider" then
+        local path = getPathInfo(ctx, unitID, target.x, target.z)
+        if path.reachable and path.length <= 2200 and path.detour <= 1.80 then
+          raiders[#raiders + 1] = {id = unitID, d = path.length}
+        end
+      end
+    end
+    table.sort(raiders, function(a, b) return a.d < b.d end)
+    local take = math.min(#raiders, target.guarded and 2 or 4)
+    local acted = false
+    for i = 1, take do
+      local unitID = raiders[i].id
+      local ux, _, uz = Spring.GetUnitPosition(unitID)
+      local enemyNear = false
+      for _, enemyID in ipairs(Spring.GetUnitsInCylinder(ux, uz, 500)) do
+        local enemyTeam = Spring.GetUnitTeam(enemyID)
+        if enemyTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, enemyTeam) then
+          enemyNear = true
+          break
+        end
+      end
+      if enemyNear and not target.guarded then
+        local dx, dz = target.x - ux, target.z - uz
+        local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
+        local wx = clamp(ux - dx / len * 420, 100, mapX - 100)
+        local wz = clamp(uz - dz / len * 420, 100, mapZ - 100)
+        acted = issueCommand(ctx, unitID, CMD.MOVE,
+          {wx, Spring.GetGroundHeight(wx, wz), wz}, {}) or acted
+      elseif target.visible then
+        acted = issueCommand(ctx, unitID, CMD.ATTACK, {target.id}, {}) or acted
+      else
+        acted = issueCommand(ctx, unitID, CMD.FIGHT,
+          {target.x, Spring.GetGroundHeight(target.x, target.z), target.z}, {}) or acted
+      end
+    end
+    return acted
+  end
+
+  local function orderAirUnits(ctx)
+    local target = findEnemyEconomyTarget(ctx)
+    local airUnits = {}
+    for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+      local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+      if def and def.canFly then
+        airUnits[#airUnits + 1] = unitID
+      end
+    end
+    if #airUnits == 0 then return false end
+    if not target then
+      local enemyBase = ctx.enemyBaseX and ctx.enemyBaseZ
+      if not enemyBase then return false end
+      target = {id = nil, x = ctx.enemyBaseX, z = ctx.enemyBaseZ, visible = false}
+    end
+    local acted = false
+    for _, unitID in ipairs(airUnits) do
+      local path = getPathInfo(ctx, unitID, target.x, target.z)
+      if path.reachable and path.length <= 3200 and path.detour <= 1.85 then
+        if target.id and target.visible then
+          acted = issueCommand(ctx, unitID, CMD.ATTACK, {target.id}, {}) or acted
+        else
+          acted = issueCommand(ctx, unitID, CMD.FIGHT,
+            {target.x, Spring.GetGroundHeight(target.x, target.z), target.z}, {}) or acted
+        end
+      end
+    end
+    return acted
   end
 
   local function hasThreatNear(ctx, x, z, radius)
@@ -798,12 +1089,11 @@ if gadgetHandler:IsSyncedCode() then
             end
           end
         end
-        if not reachable then
-        else
-        local score = wreck.metal + (wreck.resurrectable and 120 or 0)
-          + (nearLab and 100 or 0) + (protected and 80 or 0)
-          - nearestPath * 0.08
-        if score > bestScore then best, bestScore = wreck, score end
+        if reachable then
+          local score = wreck.metal + (wreck.resurrectable and 120 or 0)
+            + (nearLab and 100 or 0) + (protected and 80 or 0)
+            - nearestPath * 0.08
+          if score > bestScore then best, bestScore = wreck, score end
         end
       end
     end
@@ -823,13 +1113,12 @@ if gadgetHandler:IsSyncedCode() then
         local ux, _, uz = Spring.GetUnitPosition(unitID)
         if ux then
           local path = getPathInfo(ctx, unitID, wreck.x, wreck.z)
-          if not path.reachable or path.length > 1800 or path.detour > 1.65 then
-          else
-          candidates[#candidates + 1] = {
-            id = unitID,
-            d = path.length,
-            canRez = def.canResurrect
-          }
+          if path.reachable and path.length <= 1800 and path.detour <= 1.65 then
+            candidates[#candidates + 1] = {
+              id = unitID,
+              d = path.length,
+              canRez = def.canResurrect
+            }
           end
         end
       end
@@ -857,6 +1146,13 @@ if gadgetHandler:IsSyncedCode() then
 
   local function getVisibleThreats(ctx)
     local threats = {}
+    local frame = Spring.GetGameFrame()
+    local visibleIDs = {}
+    for enemyID, threat in pairs(ctx.threatMemory) do
+      if frame - threat.lastSeen > THREAT_MEMORY_FRAMES then
+        ctx.threatMemory[enemyID] = nil
+      end
+    end
     for _, enemyID in ipairs(Spring.GetAllUnits()) do
       local enemyTeam = Spring.GetUnitTeam(enemyID)
       if enemyTeam ~= ctx.id and not Spring.AreTeamsAllied(ctx.id, enemyTeam) then
@@ -864,6 +1160,18 @@ if gadgetHandler:IsSyncedCode() then
         if los and (los.los or los.radar) then
           local ex, _, ez = Spring.GetUnitPosition(enemyID)
           if ex then
+            visibleIDs[enemyID] = true
+            local vx, _, vz = Spring.GetUnitVelocity(enemyID)
+            ctx.threatMemory[enemyID] = {
+              x = ex,
+              z = ez,
+              vx = vx or 0,
+              vz = vz or 0,
+              lastSeen = frame
+            }
+            local predictionFrames = 30
+            local predictedX = ex + (vx or 0) * predictionFrames
+            local predictedZ = ez + (vz or 0) * predictionFrames
             local nearestDistance = math.huge
             for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
               local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
@@ -873,9 +1181,39 @@ if gadgetHandler:IsSyncedCode() then
               end
             end
             if nearestDistance < 1100^2 then
-              threats[#threats + 1] = {id = enemyID, x = ex, z = ez, d = nearestDistance}
+              threats[#threats + 1] = {
+                id = enemyID,
+                x = predictedX,
+                z = predictedZ,
+                d = nearestDistance
+              }
             end
           end
+        end
+      end
+    end
+    for enemyID, threat in pairs(ctx.threatMemory) do
+      if not visibleIDs[enemyID] then
+        local age = frame - threat.lastSeen
+        local predictionFrames = math.min(180, age)
+        local px = threat.x + threat.vx * predictionFrames
+        local pz = threat.z + threat.vz * predictionFrames
+        local nearestDistance = math.huge
+        for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
+          local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+          if def and (def.isBuilding or (def.weapons and #def.weapons > 0)) then
+            local ux, _, uz = Spring.GetUnitPosition(unitID)
+            if ux then nearestDistance = math.min(nearestDistance, (px - ux)^2 + (pz - uz)^2) end
+          end
+        end
+        if nearestDistance < 1400^2 then
+          threats[#threats + 1] = {
+            id = enemyID,
+            x = px,
+            z = pz,
+            d = nearestDistance,
+            stale = true
+          }
         end
       end
     end
@@ -904,9 +1242,17 @@ if gadgetHandler:IsSyncedCode() then
     for i = 1, math.min(#defenders, 6) do
       local threat = threats[math.min(i, #threats)]
       local defender = defenders[i]
-      if isEfficientPath(ctx, defender.id, threat.x, threat.z, 1800, 1.80) then
+      local tx, tz = threat.x, threat.z
+      if threat.stale then
+        local defenderX, _, defenderZ = Spring.GetUnitPosition(defender.id)
+        local dx, dz = tx - defenderX, tz - defenderZ
+        local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
+        tx = clamp(tx + dx / len * 220, 100, mapX - 100)
+        tz = clamp(tz + dz / len * 220, 100, mapZ - 100)
+      end
+      if isEfficientPath(ctx, defender.id, tx, tz, 1800, 1.80) then
         acted = issueCommand(ctx, defender.id, CMD.FIGHT,
-          {threat.x, Spring.GetGroundHeight(threat.x, threat.z), threat.z}, {}) or acted
+          {tx, Spring.GetGroundHeight(tx, tz), tz}, {}) or acted
       end
     end
     return acted
@@ -1032,6 +1378,7 @@ if gadgetHandler:IsSyncedCode() then
     if not factory and buildLab(ctx) then return true end
     if factory and assistUnfinishedFactory(ctx) then return true end
     if factory and queueOpeningUnits(ctx) then return true end
+    if buildRadarAndDefense(ctx) then return true end
     if resources.eRatio < 0.22 or resources.eCur < 100 and resources.eInc < resources.ePull then
       return buildOpeningEnergy(ctx)
     end
@@ -1059,18 +1406,25 @@ if gadgetHandler:IsSyncedCode() then
       if not factory then return buildLab(ctx) end
       if assistUnfinishedFactory(ctx) then return true end
       if factory and queueOpeningUnits(ctx) then return true end
+      if buildRadarAndDefense(ctx) then return true end
       if mexCount < 6 then return buildMex(ctx) end
       return buildOpeningEnergy(ctx)
     elseif plan == 2 then
       local factory = findFactory(ctx, 1)
-      if factory then return queueOpeningUnits(ctx) end
+      if factory then
+        if queueOpeningUnits(ctx) then return true end
+        return buildRadarAndDefense(ctx)
+      end
       return buildLab(ctx)
     elseif plan == 3 then
       if not findFactory(ctx, 2) then return buildTechnology(ctx) end
+      if queueT2Support(ctx) then return true end
+      if buildT2Economy(ctx) then return true end
       return queueT2(ctx)
     elseif plan == 4 then
       local combat = countCombat(ctx)
       if combat.raider < 1 then return queueOpeningUnits(ctx) end
+      if raidEnemyEconomy(ctx) then return true end
       return pressure(ctx, 1 + (frame % 3), false)
     elseif plan == 5 then
       local combat = countCombat(ctx)
@@ -1081,7 +1435,8 @@ if gadgetHandler:IsSyncedCode() then
         if findFactory(ctx, 2) then return buildAirLab(ctx) end
         return buildTechnology(ctx)
       end
-      return queueAir(ctx)
+      if queueAir(ctx) then return true end
+      return orderAirUnits(ctx)
     elseif plan == 7 then
       return reclaimWreck(ctx)
     elseif plan == 8 then
@@ -1107,9 +1462,12 @@ if gadgetHandler:IsSyncedCode() then
     local threats = getVisibleThreats(ctx)
 
     if mexCount < 8 or resources.eRatio < 0.35 then mask[2] = 1 end
-    if factory and getFactoryQueueLen(factory) < 5 then mask[3] = 1 end
+    if (factory and getFactoryQueueLen(factory) < 5)
+      or (not factory and ctx.unitDefMap.lab1 and #getBuilders(ctx, true) > 0) then
+      mask[3] = 1
+    end
     if resources.mInc >= 30 and resources.eInc >= 500 and factory then mask[4] = 1 end
-    if combat.raider >= 1 then mask[5] = 1 end
+    if combat.raider >= 1 or (factory and getFactoryQueueLen(factory) < 5) then mask[5] = 1 end
     if combat.total >= 4 then mask[6] = 1 end
     if (factory2 or (resources.mInc >= 30 and resources.eInc >= 500))
       and resources.mInc >= 24 and resources.eInc >= 700 then
@@ -1503,6 +1861,7 @@ if gadgetHandler:IsSyncedCode() then
         if ctx and ctx.active then
           ctx.apmTokens = math.min(MAX_APM / 15.0, ctx.apmTokens + APM_PER_FRAME)
           if frame % CONTROLLER_INTERVAL == 0 then
+            maintainBaseConstructor(ctx)
             if ctx.plan > 0 and frame >= ctx.planUntil then
               ctx.plan = 0
               ctx.planProgress = 1

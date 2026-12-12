@@ -70,6 +70,13 @@ CURRICULUM_STAGES = {
     },
 }
 
+STAGE_MAX_FRAMES = {
+    1: 36000,
+    2: 54000,
+    3: 81000,
+    4: 81000,
+}
+
 
 class BeyondAllReasonEnv(gym.Env):
     metadata = {"render_modes": ["human"]}
@@ -84,6 +91,7 @@ class BeyondAllReasonEnv(gym.Env):
         difficulty="easy",
         map_name=None,
         start_position=1,
+        stage_override=None,
     ):
         super().__init__()
         self.env_id = env_id
@@ -94,6 +102,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.difficulty = difficulty
         self.map_name = map_name
         self.start_position = start_position
+        self.stage_override = stage_override
         self.action_space = spaces.Discrete(ACTION_SIZE)
         self.observation_space = spaces.Box(
             -5.0,
@@ -194,7 +203,7 @@ class BeyondAllReasonEnv(gym.Env):
         return True
 
     def _get_curriculum_cfg(self):
-        stage = 1
+        stage = self.stage_override or 1
         if os.path.exists(CURRICULUM_PATH):
             try:
                 with open(CURRICULUM_PATH, "r", encoding="utf-8") as curriculum_file:
@@ -481,7 +490,7 @@ class BeyondAllReasonEnv(gym.Env):
             dtype=np.float32,
         )
         time_vector = np.array(
-            [min(state.get("frame", 0) / 36000.0, 1)],
+            [min(state.get("frame", 0) / STAGE_MAX_FRAMES[self.current_stage], 1)],
             dtype=np.float32,
         )
         observation = np.concatenate(
@@ -545,7 +554,8 @@ class BeyondAllReasonEnv(gym.Env):
         reward += 0.01 * lane_control
 
         is_done = bool(state.get("game_over", False))
-        is_truncated = frame > 36000
+        max_frames = STAGE_MAX_FRAMES[self.current_stage]
+        is_truncated = frame > max_frames
         if is_done:
             won = bool(state.get("won", False))
             self.last_effective_win = won
@@ -583,7 +593,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.last_mask = self._extract_mask(state)
         reward = self._compute_reward(state)
         done = bool(state.get("game_over", False))
-        truncated = state.get("frame", 0) > 36000
+        truncated = state.get("frame", 0) > STAGE_MAX_FRAMES[self.current_stage]
         result = "win" if state.get("won", False) else ("loss" if done else "ongoing")
         return (
             self._encode_obs(state),
