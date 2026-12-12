@@ -27,6 +27,7 @@ if gadgetHandler:IsSyncedCode() then
   local winningAlly = -1
   local isRecordMode = select(4, Spring.GetTeamInfo(0)) or false
   local lastDemoPlan = 0
+  local lastDemoPlanUntil = -1
 
   local PLAN_NAMES = {
     "hold",
@@ -1582,12 +1583,14 @@ if gadgetHandler:IsSyncedCode() then
       return queueT2(ctx)
     elseif plan == 4 then
       local combat = countCombat(ctx)
-      if combat.raider < 1 then return queueOpeningUnits(ctx) end
+      if queueOpeningUnits(ctx) then return true end
+      if combat.raider < 1 then return false end
       if raidEnemyEconomy(ctx) then return true end
       return pressure(ctx, 1 + (frame % 3), false)
     elseif plan == 5 then
       local combat = countCombat(ctx)
-      if combat.total < 4 then return queueOpeningUnits(ctx) end
+      if queueOpeningUnits(ctx) then return true end
+      if combat.total < 4 then return false end
       return pressure(ctx, 1 + (frame % 3), false)
     elseif plan == 6 then
       if not findFactory(ctx, "air") then
@@ -1626,8 +1629,8 @@ if gadgetHandler:IsSyncedCode() then
       mask[3] = 1
     end
     if resources.mInc >= 30 and resources.eInc >= 500 and factory then mask[4] = 1 end
-    if combat.raider >= 1 or (factory and getFactoryQueueLen(factory) < 5) then mask[5] = 1 end
-    if combat.total >= 4 then mask[6] = 1 end
+    if combat.raider >= 1 or factory then mask[5] = 1 end
+    if combat.total >= 4 or factory then mask[6] = 1 end
     if (factory2 or (resources.mInc >= 30 and resources.eInc >= 500))
       and resources.mInc >= 24 and resources.eInc >= 700 then
       mask[7] = 1
@@ -1981,14 +1984,23 @@ if gadgetHandler:IsSyncedCode() then
     local ctx = teams[0]
     local def = UnitDefs[unitDefID or -1]
     if not ctx or not def then return end
-    if unitDefID == ctx.unitDefMap.mex or unitDefID == ctx.unitDefMap.t2_mex then lastDemoPlan = 1
-    elseif unitDefID == ctx.unitDefMap.solar or unitDefID == ctx.unitDefMap.wind
-      or unitDefID == ctx.unitDefMap.advsolar then lastDemoPlan = 1
-    elseif unitDefID == ctx.unitDefMap.lab1 or unitDefID == ctx.unitDefMap.lab2 then lastDemoPlan = 3
-    elseif unitDefID == ctx.unitDefMap.airlab then lastDemoPlan = 6
-    elseif unitDefID == ctx.unitDefMap.con1 or unitDefID == ctx.unitDefMap.con2 then lastDemoPlan = 2
-    elseif def.canFly then lastDemoPlan = 6
-    elseif not def.isBuilding and not def.isBuilder then lastDemoPlan = 4 end
+    local unitName = tostring(def.name or ""):lower()
+    local demoPlan = 0
+    if (def.extractsMetal or 0) > 0 or (def.energyMake or 0) > 0 then demoPlan = 1
+    elseif unitDefID == ctx.unitDefMap.lab1 then demoPlan = 2
+    elseif unitDefID == ctx.unitDefMap.lab2 then demoPlan = 3
+    elseif unitDefID == ctx.unitDefMap.airlab or unitName:match("ap$") then demoPlan = 6
+    elseif unitName:match("lab$") or unitName:match("vp$")
+      or unitName:match("sy$") or unitName:match("hp$") then demoPlan = 2
+    elseif def.isBuilding and not def.isBuilder and def.buildOptions
+      and #def.buildOptions > 0 then demoPlan = 2
+    elseif unitDefID == ctx.unitDefMap.con1 or unitDefID == ctx.unitDefMap.con2 then demoPlan = 2
+    elseif def.canFly then demoPlan = 6
+    elseif not def.isBuilding and not def.isBuilder then demoPlan = 4 end
+    if demoPlan > 0 then
+      lastDemoPlan = demoPlan
+      lastDemoPlanUntil = Spring.GetGameFrame() + DECISION_INTERVAL * 8
+    end
   end
 
   function gadget:Initialize()
@@ -2033,32 +2045,43 @@ if gadgetHandler:IsSyncedCode() then
       if teamID ~= Spring.GetGaiaTeamID() then
         local ctx = teams[teamID]
         if ctx and ctx.active then
-          ctx.apmTokens = math.min(MAX_APM / 15.0, ctx.apmTokens + APM_PER_FRAME)
-          if frame % CONTROLLER_INTERVAL == 0 then
-            maintainBaseConstructor(ctx)
-            if ctx.plan > 0 and frame >= ctx.planUntil then
-              ctx.plan = 0
-              ctx.planProgress = 1
-            end
-            local planValid = ctx.plan == 0
-              or computeActionMask(ctx, frame)[ctx.plan + 1] == 1
-            if not planValid then
-              ctx.plan = 0
-              ctx.failedPlans = ctx.failedPlans + 1
-            end
-            local acted = false
-            if ctx.plan > 0 then
-              acted = executePlan(ctx, ctx.plan, frame)
-              ctx.planProgress = clamp((frame - ctx.planStarted) / PLAN_DURATION, 0, 1)
-            end
-            if ctx.plan == 0 and not acted then
-              runBaseline(ctx, frame)
+          if not (isRecordMode and teamID == 0) then
+            ctx.apmTokens = math.min(MAX_APM / 15.0, ctx.apmTokens + APM_PER_FRAME)
+            if frame % CONTROLLER_INTERVAL == 0 then
+              maintainBaseConstructor(ctx)
+              if ctx.plan > 0 and frame >= ctx.planUntil then
+                ctx.plan = 0
+                ctx.planProgress = 1
+              end
+              local planValid = ctx.plan == 0
+                or computeActionMask(ctx, frame)[ctx.plan + 1] == 1
+              if not planValid then
+                ctx.plan = 0
+                ctx.failedPlans = ctx.failedPlans + 1
+              end
+              local acted = false
+              if ctx.plan > 0 then
+                ctx.lastFailure = "none"
+                acted = executePlan(ctx, ctx.plan, frame)
+                ctx.planProgress = clamp((frame - ctx.planStarted) / PLAN_DURATION, 0, 1)
+                if not acted and ctx.lastFailure ~= "apm_budget" then
+                  ctx.plan = 0
+                  ctx.planUntil = frame
+                  ctx.planProgress = 1
+                  ctx.failedPlans = ctx.failedPlans + 1
+                  ctx.wastedAction = 1
+                  if ctx.lastFailure == "none" then ctx.lastFailure = "plan_no_action" end
+                end
+              end
+              if ctx.plan == 0 and not acted then
+                runBaseline(ctx, frame)
+              end
             end
           end
           if frame % DECISION_INTERVAL == 0 then
             if isRecordMode and teamID == 0 then
+              if frame > lastDemoPlanUntil then lastDemoPlan = 0 end
               Spring.Echo("RL_DEMO:" .. lastDemoPlan .. "|" .. buildStatePayload(ctx, frame))
-              lastDemoPlan = 0
             else
               Spring.Echo((teamID == 0 and "RL_STATE:" or "RL_STATE_1:")
                 .. buildStatePayload(ctx, frame))

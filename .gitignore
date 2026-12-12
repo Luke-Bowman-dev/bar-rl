@@ -13,5 +13,6 @@ models_v7/
 logs_v8/
 models_v8/
 demos_dataset.npz
+demos_dataset_v8.npz
 *.sdfz
 infolog.txt

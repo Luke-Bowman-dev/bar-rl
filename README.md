@@ -56,6 +56,26 @@ python export_lua_weights.py
 
 _(After running `export_lua_weights.py`, double-click **`install_vanguard.bat`** to sync your newly exported weights into Beyond All Reason.)_
 
+### 4. Warm-start v8 from BARb Hard demonstrations
+
+Collect BARb Hard build/production examples against CircuitAI, then train and save a
+mask-aware behavior-cloning checkpoint:
+
+```bash
+install_vanguard.bat
+python collect_demos.py
+python pretrain_bc.py
+python train.py
+```
+
+The collector writes `demos_dataset_v8.npz` with the 78-value v8 observations,
+10-action labels, and the legal-action mask recorded for every sample. The BC
+training omits intervals with no observed construction event rather than treating
+them as explicit Hold decisions. The checkpoint is saved as
+`models_v8/bar_ppo_v8_bc.zip`. `train.py` resumes an existing
+`bar_ppo_v8_latest.zip` first; otherwise it starts PPO from the BC checkpoint when
+available, and only initializes random weights if neither checkpoint exists.
+
 ---
 
 ## Architecture Overview

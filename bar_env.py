@@ -1,5 +1,6 @@
 import glob
 import json
+import operator
 import os
 import random
 import re
@@ -116,7 +117,7 @@ class BeyondAllReasonEnv(gym.Env):
         self.act_path = os.path.join(self.write_dir, "LuaUI", "Config", "rl_action.txt")
         self.act1_path = os.path.join(self.write_dir, "LuaUI", "Config", "rl_action_1.txt")
         self.script_path = os.path.join(self.write_dir, "_script.txt")
-        self.last_mask = np.ones(ACTION_SIZE, dtype=bool)
+        self.last_mask = None
         self.opp_model = None
         self.opp_model_path = None
         self.is_self_play = False
@@ -378,6 +379,9 @@ class BeyondAllReasonEnv(gym.Env):
             if state1_index != -1 and self.is_self_play and self.opp_model is not None:
                 try:
                     state1 = json.loads(line[state1_index + 11:].strip())
+                except json.JSONDecodeError:
+                    pass
+                else:
                     observation = self._encode_obs(state1)
                     mask = self._extract_mask(state1)
                     action, _ = self.opp_model.predict(
@@ -387,8 +391,6 @@ class BeyondAllReasonEnv(gym.Env):
                     )
                     with open(self.act1_path, "w", encoding="utf-8") as action_file:
                         action_file.write(f"{self.seq + 1}:{int(action)}\n")
-                except (json.JSONDecodeError, KeyError, ValueError):
-                    pass
                 continue
 
             state_index = line.find("RL_STATE:")
@@ -402,14 +404,28 @@ class BeyondAllReasonEnv(gym.Env):
         return state0
 
     def action_masks(self):
-        return self.last_mask
+        if self.last_mask is None:
+            raise RuntimeError("Action mask is unavailable before the first environment reset.")
+        return self.last_mask.copy()
 
     def _extract_mask(self, state):
-        if not state or len(state.get("action_mask", ())) != ACTION_SIZE:
-            return np.ones(ACTION_SIZE, dtype=bool)
-        mask = np.array([bool(value) for value in state["action_mask"]], dtype=bool)
+        if not isinstance(state, dict):
+            raise ValueError("Cannot extract an action mask from a missing or invalid state.")
+        raw_mask = state.get("action_mask")
+        if not isinstance(raw_mask, list) or len(raw_mask) != ACTION_SIZE:
+            received = len(raw_mask) if isinstance(raw_mask, list) else "no list"
+            raise ValueError(
+                f"Expected an action_mask with {ACTION_SIZE} entries; received {received}."
+            )
+        try:
+            numeric_mask = np.asarray(raw_mask, dtype=np.float32)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Action mask entries must be numeric zeroes or ones.") from error
+        if not np.isfinite(numeric_mask).all() or not np.isin(numeric_mask, (0.0, 1.0)).all():
+            raise ValueError("Action mask entries must be numeric zeroes or ones.")
+        mask = numeric_mask.astype(bool)
         if not mask.any():
-            mask[:] = True
+            raise ValueError("The action mask does not permit any action.")
         return mask
 
     @staticmethod
@@ -592,16 +608,37 @@ class BeyondAllReasonEnv(gym.Env):
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         self.seq = 0
+        self.last_mask = None
         self._reset_reward_state()
         self._launch_engine()
         state = self._read_next_state(timeout=120.0)
-        self.last_mask = self._extract_mask(state)
+        if state is None:
+            self.close()
+            raise RuntimeError("The game engine exited before providing its initial state.")
+        try:
+            self.last_mask = self._extract_mask(state)
+        except ValueError:
+            self.close()
+            raise
         return self._encode_obs(state), {}
 
     def step(self, action):
+        if self.last_mask is None:
+            raise RuntimeError("Cannot step the environment before reset has provided an action mask.")
+        if isinstance(action, (bool, np.bool_)):
+            raise ValueError(f"Action must be an integer in [0, {ACTION_SIZE - 1}].")
+        try:
+            action_index = operator.index(action)
+        except TypeError as error:
+            raise ValueError(f"Action must be an integer in [0, {ACTION_SIZE - 1}].") from error
+        if not 0 <= action_index < ACTION_SIZE:
+            raise ValueError(f"Action {action_index} is outside [0, {ACTION_SIZE - 1}].")
+        if not self.last_mask[action_index]:
+            raise ValueError(f"Action {action_index} is masked as illegal in the current state.")
+
         self.seq += 1
         with open(self.act_path, "w", encoding="utf-8") as action_file:
-            action_file.write(f"{self.seq}:{int(action)}\n")
+            action_file.write(f"{self.seq}:{action_index}\n")
         state = self._read_next_state(timeout=60.0)
         if state is None:
             return (
@@ -611,7 +648,11 @@ class BeyondAllReasonEnv(gym.Env):
                 False,
                 {"effective_win": False, "result": "engine_failure"},
             )
-        self.last_mask = self._extract_mask(state)
+        try:
+            self.last_mask = self._extract_mask(state)
+        except ValueError:
+            self.close()
+            raise
         reward = self._compute_reward(state)
         done = bool(state.get("game_over", False))
         truncated = state.get("frame", 0) > STAGE_MAX_FRAMES[self.current_stage]

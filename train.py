@@ -176,11 +176,16 @@ def main():
     os.makedirs(POOL_DIR, exist_ok=True)
 
     latest_zip = os.path.join(MODELS_DIR, "bar_ppo_v8_latest.zip")
+    behavior_clone_zip = os.path.join(MODELS_DIR, "bar_ppo_v8_bc.zip")
     environment = SubprocVecEnv([make_env(rank) for rank in range(NUM_ENVS)])
 
     if os.path.exists(latest_zip):
         print(f"Resuming v8 training from {latest_zip}...")
         model = MaskablePPO.load(latest_zip, env=environment, device="cpu")
+        model.tensorboard_log = LOGS_DIR
+    elif os.path.exists(behavior_clone_zip):
+        print(f"Starting v8 PPO from BARb Hard demonstrations in {behavior_clone_zip}...")
+        model = MaskablePPO.load(behavior_clone_zip, env=environment, device="cpu")
         model.tensorboard_log = LOGS_DIR
     else:
         print("Initializing fresh v8 MaskablePPO network (78-obs / 10-act)...")
