@@ -74,6 +74,7 @@ if gadgetHandler:IsSyncedCode() then
         threatMemory = {},
         baseConID = nil,
         baseConUntil = 0,
+        commanderBuildUntil = 3600,
         pathCache = {},
         pathRejects = 0,
         lostEco = 0,
@@ -114,6 +115,12 @@ if gadgetHandler:IsSyncedCode() then
 
   local function isCommander(def)
     return def and def.customParams and def.customParams.iscommander
+  end
+
+  local function canFightUnit(unitID, def)
+    if not isCommander(def) then return true end
+    local hp, maxHp = Spring.GetUnitHealth(unitID)
+    return hp and maxHp and hp / math.max(maxHp, 1) >= 0.65 or false
   end
 
   local function resolveDefs(ctx)
@@ -329,12 +336,37 @@ if gadgetHandler:IsSyncedCode() then
     local builders = {}
     for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
       local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
-      if def and def.isBuilder and not def.isFactory and def.canMove and not def.canResurrect
+      if def and def.isBuilder and not def.isFactory and def.canMove
+        and (isCommander(def) or not def.canResurrect)
         and (includeCommander or not isCommander(def)) then
         builders[#builders + 1] = unitID
       end
     end
     return builders
+  end
+
+  local function canBuilderLeaveBase(ctx, unitID)
+    local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+    local frame = Spring.GetGameFrame()
+    if isCommander(def) and frame < ctx.commanderBuildUntil then
+      return true
+    end
+    if not ctx.baseConID or not Spring.ValidUnitID(ctx.baseConID) then
+      local builders = getBuilders(ctx, false)
+      local best, bestDistance = nil, math.huge
+      for _, builderID in ipairs(builders) do
+        local x, _, z = Spring.GetUnitPosition(builderID)
+        if x then
+          local distance = (x - ctx.homeX)^2 + (z - ctx.homeZ)^2
+          if distance < bestDistance then best, bestDistance = builderID, distance end
+        end
+      end
+      ctx.baseConID = best
+      if not ctx.baseConID and isCommander(def) then
+        ctx.baseConID = unitID
+      end
+    end
+    return ctx.baseConID ~= nil and unitID ~= ctx.baseConID
   end
 
   local function getAvailableBuilder(ctx, preferT2, targetX, targetZ)
@@ -344,7 +376,7 @@ if gadgetHandler:IsSyncedCode() then
       if def and (not preferT2 or (def.techLevel or 1) >= 2) then
         local ux, _, uz = Spring.GetUnitPosition(unitID)
         local targetDistance = targetX and ux and math.sqrt((ux - targetX)^2 + (uz - targetZ)^2) or 0
-        if unitID == ctx.baseConID and targetX and targetDistance > 700 then
+        if targetX and targetDistance > 700 and not canBuilderLeaveBase(ctx, unitID) then
           -- Keep the designated base constructor near the home economy.
         else
           local queue = getUnitCommands(unitID)
@@ -371,6 +403,29 @@ if gadgetHandler:IsSyncedCode() then
       local minMexClearSq = (math.max(hx, hz) + 64)^2
       for _, spot in ipairs(metalSpots) do
         if (px - spot.x)^2 + (pz - spot.z)^2 < minMexClearSq then return false end
+      end
+    end
+    for _, tier in ipairs({1, 2}) do
+      local factory = findFactory(ctx, tier)
+      if factory then
+        local fx, _, fz = Spring.GetUnitPosition(factory)
+        if fx and fz then
+          local dx, _, dz = Spring.GetUnitDirection(factory)
+          if not dx or (dx == 0 and dz == 0) then
+            dx, dz = (mapX * 0.5) - fx, (mapZ * 0.5) - fz
+          end
+          local len = math.max(math.sqrt(dx * dx + dz * dz), 1)
+          local ux, uz = dx / len, dz / len
+          local projection = (px - fx) * ux + (pz - fz) * uz
+          local perpendicular = math.abs((px - fx) * (-uz) + (pz - fz) * ux)
+          if projection > -40 and projection < 440 and perpendicular < 210 then
+            return false
+          end
+          if buildDefID ~= ctx.unitDefMap.nano
+            and (px - fx)^2 + (pz - fz)^2 < 250^2 then
+            return false
+          end
+        end
       end
     end
     for _, unitID in ipairs(Spring.GetUnitsInCylinder(px, pz, math.max(hx, hz) + 96, ctx.id)) do
@@ -418,7 +473,9 @@ if gadgetHandler:IsSyncedCode() then
           local bx, _, bz = Spring.GetUnitPosition(builder)
           local targetDistance = bx and math.sqrt((bx - px)^2 + (bz - pz)^2) or 0
           if def and (not preferT2 or (def.techLevel or 1) >= 2)
+            and canBuilderLeaveBase(ctx, builder)
             and (builder ~= ctx.baseConID or targetDistance <= 700)
+            and targetDistance > 96
             and isEfficientPath(ctx, builder, px, pz, math.max(1600, radius * 4), 1.65) then
             local path = getPathInfo(ctx, builder, px, pz)
             local score = path.length + #getUnitCommands(builder) * 500
@@ -458,12 +515,28 @@ if gadgetHandler:IsSyncedCode() then
     return count
   end
 
+  local function hasHomeBuilder(ctx)
+    if ctx.baseConID and Spring.ValidUnitID(ctx.baseConID) then
+      local x, _, z = Spring.GetUnitPosition(ctx.baseConID)
+      local def = UnitDefs[Spring.GetUnitDefID(ctx.baseConID) or -1]
+      if not isCommander(def) and x and (x - ctx.homeX)^2 + (z - ctx.homeZ)^2 <= 620^2 then
+        return true
+      end
+    end
+    for _, unitID in ipairs(getBuilders(ctx, false)) do
+      local x, _, z = Spring.GetUnitPosition(unitID)
+      if x and (x - ctx.homeX)^2 + (z - ctx.homeZ)^2 <= 620^2 then return true end
+    end
+    return false
+  end
+
   local function countCombat(ctx)
     local counts = {raider = 0, skirm = 0, riot_assault = 0, t2 = 0, air = 0, total = 0}
     for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
       local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
-      if def and not def.isBuilding and not def.isBuilder and not def.canResurrect
-        and not isCommander(def) and def.canMove then
+      local commanderAllowed = isCommander(def) and hasHomeBuilder(ctx)
+      if def and not def.isBuilding and (not def.isBuilder or isCommander(def)) and not def.canResurrect
+        and (not isCommander(def) or (commanderAllowed and canFightUnit(unitID, def))) and def.canMove then
         local role = getUnitRole(def)
         counts[role] = (counts[role] or 0) + 1
         counts.total = counts.total + 1
@@ -512,6 +585,8 @@ if gadgetHandler:IsSyncedCode() then
   local function getResourceState(ctx)
     local mCur, mStor, mPull, mInc = Spring.GetTeamResources(ctx.id, "metal")
     local eCur, eStor, ePull, eInc = Spring.GetTeamResources(ctx.id, "energy")
+    local mRatio = mCur / math.max(mStor, 1)
+    local eRatio = eCur / math.max(eStor, 1)
     return {
       mCur = mCur,
       mStor = mStor,
@@ -521,8 +596,12 @@ if gadgetHandler:IsSyncedCode() then
       eStor = eStor,
       ePull = ePull,
       eInc = eInc,
-      mRatio = mCur / math.max(mStor, 1),
-      eRatio = eCur / math.max(eStor, 1)
+      mRatio = mRatio,
+      eRatio = eRatio,
+      mStall = mRatio < 0.15 and mInc < mPull,
+      eStall = eRatio < 0.15 and eInc < ePull,
+      mOverflow = mRatio > 0.95 and mInc > mPull + 8,
+      eOverflow = eRatio > 0.95 and eInc > ePull + 80
     }
   end
 
@@ -577,21 +656,23 @@ if gadgetHandler:IsSyncedCode() then
           local px, py, pz = Spring.Pos2BuildPos(ctx.unitDefMap.mex, spot.x, 0, spot.z)
           if px then
             for _, builder in ipairs(builders) do
-              local path = getPathInfo(ctx, builder, px, pz)
-              if path.reachable and path.length <= 1800 and path.detour <= 1.65 then
-                local def = UnitDefs[Spring.GetUnitDefID(builder) or -1]
-                local score = path.length + #getUnitCommands(builder) * 500
-                  + (isCommander(def) and 200 or 0)
-                candidates[#candidates + 1] = {
-                  index = index,
-                  builder = builder,
-                  x = spot.x,
-                  z = spot.z,
-                  px = px,
-                  py = py,
-                  pz = pz,
-                  d = score
-                }
+              if canBuilderLeaveBase(ctx, builder) then
+                local path = getPathInfo(ctx, builder, px, pz)
+                if path.reachable and path.length <= 1800 and path.detour <= 1.65 then
+                  local def = UnitDefs[Spring.GetUnitDefID(builder) or -1]
+                  local score = path.length + #getUnitCommands(builder) * 500
+                    + (isCommander(def) and 200 or 0)
+                  candidates[#candidates + 1] = {
+                    index = index,
+                    builder = builder,
+                    x = spot.x,
+                    z = spot.z,
+                    px = px,
+                    py = py,
+                    pz = pz,
+                    d = score
+                  }
+                end
               end
             end
           end
@@ -684,7 +765,7 @@ if gadgetHandler:IsSyncedCode() then
 
   local function assignBaseConstructor(ctx)
     local builders = getBuilders(ctx, false)
-    if #builders < 3 then return end
+    if #builders == 0 then return end
     if ctx.baseConID and Spring.ValidUnitID(ctx.baseConID) then return end
     local best, bestDistance = nil, math.huge
     for _, unitID in ipairs(builders) do
@@ -772,9 +853,11 @@ if gadgetHandler:IsSyncedCode() then
       if Spring.GetUnitDefID(unitID) == ctx.unitDefMap.mex then
         local x, _, z = Spring.GetUnitPosition(unitID)
         if x then
-          local path = getPathInfo(ctx, t2Con, x, z)
-          if path.reachable and path.length <= 2400 and path.detour <= 1.65 then
-            candidates[#candidates + 1] = {x = x, z = z, d = path.length}
+          if canBuilderLeaveBase(ctx, t2Con) then
+            local path = getPathInfo(ctx, t2Con, x, z)
+            if path.reachable and path.length <= 2400 and path.detour <= 1.65 then
+              candidates[#candidates + 1] = {x = x, z = z, d = path.length}
+            end
           end
         end
       end
@@ -1227,8 +1310,9 @@ if gadgetHandler:IsSyncedCode() then
     local defenders = {}
     for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
       local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
-      if def and not def.isBuilding and not def.isBuilder and not def.canResurrect
-        and not isCommander(def) and def.canMove then
+      local commanderAllowed = isCommander(def) and hasHomeBuilder(ctx)
+      if def and not def.isBuilding and (not def.isBuilder or isCommander(def)) and not def.canResurrect
+        and (not isCommander(def) or (commanderAllowed and canFightUnit(unitID, def))) and def.canMove then
         local ux, _, uz = Spring.GetUnitPosition(unitID)
         if ux then defenders[#defenders + 1] = {id = unitID, x = ux, z = uz} end
       end
@@ -1272,8 +1356,9 @@ if gadgetHandler:IsSyncedCode() then
     local combat = {}
     for _, unitID in ipairs(Spring.GetTeamUnits(ctx.id)) do
       local def = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
-      if def and not def.isBuilding and not def.isBuilder and not def.canResurrect
-        and not isCommander(def) and def.canMove then
+      local commanderAllowed = isCommander(def) and hasHomeBuilder(ctx)
+      if def and not def.isBuilding and (not def.isBuilder or isCommander(def)) and not def.canResurrect
+        and (not isCommander(def) or (commanderAllowed and canFightUnit(unitID, def))) and def.canMove then
         combat[#combat + 1] = unitID
       end
     end
@@ -1638,6 +1723,10 @@ if gadgetHandler:IsSyncedCode() then
       econ = {
         m_ratio = resources.mRatio,
         e_ratio = resources.eRatio,
+        m_stall = resources.mStall and 1 or 0,
+        e_stall = resources.eStall and 1 or 0,
+        m_overflow = resources.mOverflow and 1 or 0,
+        e_overflow = resources.eOverflow and 1 or 0,
         m_inc = resources.mInc,
         e_inc = resources.eInc,
         m_net = resources.mInc - resources.mPull,
@@ -1651,6 +1740,8 @@ if gadgetHandler:IsSyncedCode() then
         fac2 = factory2 and 1 or 0,
         air = airFactory and 1 or 0,
         cons = #getBuilders(ctx, false),
+        base_con = ctx.baseConID and 1 or 0,
+        home_builder = hasHomeBuilder(ctx) and 1 or 0,
         idle_cons = countIdleBuilders(ctx),
         builder_queue = builderQueue,
         builder_building = builderBuilding,

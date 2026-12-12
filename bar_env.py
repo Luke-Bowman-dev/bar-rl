@@ -18,7 +18,7 @@ WORKERS_ROOT = r"C:\ml_projects\bar-rl\workers"
 POOL_DIR = r"C:\ml_projects\bar-rl\models_v8\pool"
 CURRICULUM_PATH = r"C:\ml_projects\bar-rl\models_v8\curriculum.json"
 
-OBS_SIZE = 72
+OBS_SIZE = 78
 ACTION_SIZE = 10
 SHARED_DIRS = ["engine", "packages", "pool", "maps", "rapid", "pkgs", "games"]
 
@@ -416,6 +416,10 @@ class BeyondAllReasonEnv(gym.Env):
             [
                 economy.get("m_ratio", 0),
                 economy.get("e_ratio", 0),
+                economy.get("m_stall", 0),
+                economy.get("e_stall", 0),
+                economy.get("m_overflow", 0),
+                economy.get("e_overflow", 0),
                 self._bounded(economy.get("m_inc", 0), 50),
                 self._bounded(economy.get("e_inc", 0), 500),
                 self._bounded(economy.get("m_net", 0), 30),
@@ -428,6 +432,8 @@ class BeyondAllReasonEnv(gym.Env):
                 economy.get("fac2", 0),
                 economy.get("air", 0),
                 min(economy.get("cons", 0) / 5.0, 1),
+                economy.get("base_con", 0),
+                economy.get("home_builder", 0),
                 min(economy.get("idle_cons", 0) / 4.0, 1),
                 min(economy.get("queue1", 0) / 5.0, 1),
                 min(economy.get("queue2", 0) / 5.0, 1),
@@ -538,6 +544,10 @@ class BeyondAllReasonEnv(gym.Env):
         self.prev_wreck_recovered, self.prev_wreck_lost = wreck_recovered, wreck_lost
 
         reward -= 0.015 * float(economy.get("idle_cons", 0))
+        reward -= 0.18 * float(economy.get("m_stall", 0))
+        reward -= 0.12 * float(economy.get("e_stall", 0))
+        reward -= 0.15 * float(economy.get("m_overflow", 0))
+        reward -= 0.025 * float(economy.get("e_overflow", 0))
         reward -= 0.05 * float(plan.get("wasted", 0))
         failed_plans = int(economy.get("failed_plans", 0))
         reward -= 0.05 * max(0, failed_plans - self.prev_failed_plans)

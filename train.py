@@ -183,7 +183,7 @@ def main():
         model = MaskablePPO.load(latest_zip, env=environment, device="cpu")
         model.tensorboard_log = LOGS_DIR
     else:
-        print("Initializing fresh v8 MaskablePPO network (72-obs / 10-act)...")
+        print("Initializing fresh v8 MaskablePPO network (78-obs / 10-act)...")
         model = MaskablePPO(
             policy="MlpPolicy",
             env=environment,
